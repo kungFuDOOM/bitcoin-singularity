@@ -218,11 +218,12 @@ async function main() {
       '-framerate', String(FPS), '-i', path.join(ovDir, '%05d.png'),
       '-i', path.join(WORK, 'score.wav'), '-i', path.join(WORK, 'sfx.wav'),
       '-filter_complex',
-      `[0:v][1:v]overlay=format=auto,format=yuv420p[v];` +
+      // a touch of denoise: the game's film grain otherwise eats most of the bitrate
+      `[0:v]hqdn3d=1.2:1.2:2.5:2.5[g];[g][1:v]overlay=format=auto,format=yuv420p[v];` +
       `[2:a]volume=0.9[m];[3:a]volume=${arg('sfx', '0.5')}[s];` +
       `[m][s]amix=inputs=2:normalize=0,afade=t=out:st=${(cues.end - 1.2).toFixed(3)}:d=1.2,alimiter=limit=0.89:level=false[a]`,
       '-map', '[v]', '-map', '[a]', '-t', end,
-      '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
+      '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-maxrate', '6M', '-bufsize', '12M', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
       '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-movflags', '+faststart', OUT,
     ]);
     log(`wrote ${OUT}`);
