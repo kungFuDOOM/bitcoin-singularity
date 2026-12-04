@@ -96,7 +96,7 @@ end card hits on the victory fanfare.
 
 ```sh
 node tools/trailer/make_trailer.cjs --preview   # 3 small stills per shot, a few minutes
-node tools/trailer/make_trailer.cjs             # full render, about 35 minutes with 2 workers
+node tools/trailer/make_trailer.cjs             # full render, about 50 minutes with 2 workers
 ```
 
 | File | Role |

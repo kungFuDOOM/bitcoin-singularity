@@ -13,8 +13,8 @@
  * 4. Draws titles and the end card (overlay.html) as transparent frames.
  * 5. Muxes it all with ffmpeg.
  *
- * Needs ffmpeg, Playwright and Chromium. Software WebGL takes about 1.5 s a frame, so a full
- * render is roughly 25 minutes with 2 workers. --preview draws three small stills per shot.
+ * Needs ffmpeg, Playwright and Chromium. Software WebGL takes about 3.5 s a frame per worker, so a full
+ * render is roughly 50 minutes with 2 workers. --preview draws three small stills per shot.
  */
 const { chromium } = require('playwright');
 const { spawn, execFileSync } = require('child_process');
@@ -220,7 +220,7 @@ async function main() {
       '-filter_complex',
       // a touch of denoise: the game's film grain otherwise eats most of the bitrate
       `[0:v]hqdn3d=1.2:1.2:2.5:2.5[g];[g][1:v]overlay=format=auto,format=yuv420p[v];` +
-      `[2:a]volume=0.9[m];[3:a]volume=${arg('sfx', '0.5')}[s];` +
+      `[2:a]volume=0.9[m];[3:a]volume=${arg('sfx', '0.7')}[s];` +
       `[m][s]amix=inputs=2:normalize=0,afade=t=out:st=${(cues.end - 1.2).toFixed(3)}:d=1.2,alimiter=limit=0.89:level=false[a]`,
       '-map', '[v]', '-map', '[a]', '-t', end,
       '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-maxrate', '6M', '-bufsize', '12M', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
