@@ -246,12 +246,34 @@ export class HUD {
       if (names[d]) { g.font = `bold ${d % 90 ? 20 : 28}px sans-serif`; g.fillText(names[d], px, 20); } else { g.fillRect(px - 1, 14, 2, 12); }
     }
     g.globalAlpha = 1;
+    if (game.area && !game.reached) {
+      const [ax, az] = game.area.at;
+      const px = clamp(x((Math.atan2(ax - p.pos.x, p.pos.z - az) * 180) / Math.PI), 12, W - 12);
+      g.fillStyle = '#ffd34a';
+      g.beginPath(); g.moveTo(px - 9, 33); g.lineTo(px + 9, 33); g.lineTo(px, 49); g.fill();
+    }
     if (game.core.alive) {
       const px = clamp(x((Math.atan2(-p.pos.x, p.pos.z) * 180) / Math.PI), 12, W - 12);
       g.fillStyle = game.core.shielded ? '#4a8dff' : '#ff2a1a';
       g.beginPath(); g.moveTo(px, 34); g.lineTo(px + 8, 42); g.lineTo(px, 50); g.lineTo(px - 8, 42); g.fill();
     }
     g.fillStyle = '#f7931a'; g.fillRect(W / 2 - 1.5, 0, 3, 9);
+  }
+
+  /** Pulsing gold ring on the minimap at the next area, pinned to the rim while it is out of range. */
+  areaPing(game, S, scale) {
+    const g = this.map, p = game.player, [ax, az] = game.area.at;
+    const dx = (ax - p.pos.x) * scale, dz = (az - p.pos.z) * scale;
+    const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+    const k = Math.min(1, (S / 2 - 15) / (Math.hypot(dx, dz) || 1));
+    const x = S / 2 + (dx * c - dz * s) * k, y = S / 2 + (dx * s + dz * c) * k;
+    const t = (game.time * 1.3) % 1;
+    const ring = (r, width, alpha) => { g.globalAlpha = alpha; g.lineWidth = width; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke(); };
+    g.strokeStyle = g.fillStyle = '#ffd34a';
+    ring(9, 3.5, 1);
+    ring(9 + t * 13, 2.5, 1 - t);
+    g.globalAlpha = 1;
+    g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill();
   }
 
   minimap(game) {
@@ -284,6 +306,7 @@ export class HUD {
       g.beginPath(); g.moveTo(x, z - 2.2); g.lineTo(x + 2.2, z); g.lineTo(x, z + 2.2); g.lineTo(x - 2.2, z); g.fill();
     }
     g.restore();
+    if (game.area && (game.phase === 'intermission' ? game.wave > 0 : !game.reached)) this.areaPing(game, S, scale);
     g.fillStyle = '#fff';
     g.beginPath(); g.moveTo(S / 2, S / 2 - 7); g.lineTo(S / 2 + 5, S / 2 + 5); g.lineTo(S / 2, S / 2 + 2); g.lineTo(S / 2 - 5, S / 2 + 5); g.fill();
     g.strokeStyle = 'rgba(247,147,26,.8)'; g.lineWidth = 2; g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2); g.stroke();
