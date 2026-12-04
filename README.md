@@ -1,6 +1,6 @@
 # BITCOIN vs THE SINGULARITY
 
-Single-player browser FPS (Three.js + Vite). You are a Bitcoin coin mascot. With your squad
+Browser FPS (Three.js + Vite), solo or four-player online co-op. You are a Bitcoin coin mascot. With your squad
 (SATOSHI, HODL and LASER EYES) you hold a ruined city against five waves of Singularity
 machines, then destroy the Singularity Core in the central plaza. The Singularity is running
 quantum: the core is a giant quantum computer trying to crack Bitcoin. Stop it.
@@ -35,6 +35,47 @@ If port 5199 is busy, Vite picks the next free port and prints it.
 
 Look sensitivity is a slider in the pause menu (D-pad left/right on a controller) and is saved in
 the browser. Touch controls appear automatically on touch devices.
+
+## Play online
+
+Up to four players, on PCs or phones: you and up to three friends, who take over the AI
+coins.
+
+1. **Host:** on the title screen, tap or click **PLAY ONLINE (CO-OP)** (press **O**, or **Y** on a
+   controller), then **Host a game**. You get an 8-letter room code like `ABCD EFGH`. The room
+   card (top left, on the menus) lists who is in and lets you **Kick** a player, **Lock** the
+   room, get a **New code** or **Leave**. Deploy as usual once your friends are in.
+2. **Friends:** open the same site, press the same button, type the code and press **Join**, then
+   wait for the host to deploy. Joining a match already in progress works too.
+
+The first friend plays SATOSHI, the second HODL, the third LASER EYES; the AI keeps driving
+any empty slot and takes a slot back if its player leaves.
+
+How it works: the host's browser runs the whole match and sends the guests a snapshot about
+20 times a second; guests send back their commands about 30 times a second. A guest's own
+movement, look and rifle are predicted locally, everyone else is drawn about 0.1 s in the past
+and interpolated, and the host rewinds the machines (up to 0.35 s) when testing a guest's shot.
+Players connect directly (WebRTC), using the free public [PeerJS](https://peerjs.com) server
+only to find each other. `public/vendor/peerjs.min.js` (MIT) and the rest of the online code
+are loaded only when online play is opened.
+
+Good to know:
+
+- Co-op rules: friends have the same health, rifle and regeneration as you. A downed player
+  comes back beside a squadmate after 18 seconds or when the wave is cleared; the mission is
+  lost only when every human is down at once (or Bitcoin is cracked). Kills and score are
+  shared by the squad. Waves are the same size as solo.
+- The menu doesn't stop an online fight, for host or guest. If the host leaves, the game ends
+  for everyone. A host who switches tabs keeps the match running, but should stay on the game.
+- Names come from `localStorage` key `bvs.profile.name` (3-16 letters, digits or `_`;
+  `src/net/profileName.js`). Without one you get `PLAYER` plus four random characters.
+- Some strict networks (school, office, some mobile carriers or browser policies) block direct
+  connections. If joining fails, try another network or a phone hotspot.
+- Everyone needs the same version: after an update, refresh the page.
+- Players connect directly, so people in your room can see your IP address. Only share codes
+  with people you know. The host's browser is trusted to run the match, so it could cheat.
+- To use your own matchmaking server, set `PEER_SERVER` in `src/net/net.js`. On a local copy,
+  `?peer=127.0.0.1:9000` points at a local [PeerJS server](https://github.com/peers/peerjs-server).
 
 ## How to play
 
@@ -91,6 +132,9 @@ The tools need Python with playwright and numpy, plus ffmpeg and Chrome.
 
 | URL | Effect |
 | --- | --- |
+| `?host=1` | Open an online room at once |
+| `?join=ABCDEFGH` | Join that room at once |
+| `?name=Foo` | Display name for this tab |
 | `?autostart=1` | Skip the title; no pointer lock needed |
 | `?touch=1` | Force the touch controls on |
 | `?shot=title` | Title screen |
@@ -104,6 +148,7 @@ The tools need Python with playwright and numpy, plus ffmpeg and Chrome.
 (6 = core phase), `kills`, `score`, `snapshot()`, `skipToWave(n)`, `setView(yawDeg, pitchDeg)`
 `godMode(bool)`, `corpses`, `input` (`state`, `move`, `look`, `fire`, `scheme`, `lastDevice`,
 `gamepad`), `music` (`level`, `muted`, `paused`, `sting`, `ctx.state`, gains), `overcharge(on)`, `decryption`, `setDecryption(pct)`, `pickups`, `ghosts`
+`net` (`role`, `code`, `peers`, `lastSnapshotAge`)
 and `tick(dt, n)`, which steps the simulation without rendering.
 
 ## Layout
@@ -115,9 +160,15 @@ src/entities/   actor base, player, teammate and enemy AI, core, character model
 src/render/     procedural textures, geometry merging, effects, viewmodel, post-processing
 src/game/       waves, combat, pickups, debug hooks
 src/ui/         HUD, button prompts and styles
+src/net/        online co-op: connection, snapshots, lobby, host and guest sides (loaded on demand)
 tools/          prepare_assets.py (rebuilds public/assets from art-source; needs Pillow), music tools
 ```
 
-For later co-op: combatants extend `Actor` (id + `serialize()`), the player is driven by a plain
-command object (`Input.command()`), and damage goes through `Game` methods. Nothing is
-networked yet, and `Game` still assumes a single local player.
+Co-op: combatants extend `Actor` (id + `serialize()`), players are driven by a plain command
+object (`Input.command()`), and damage goes through `Game` methods. `game.player` is always this
+screen's player; `game.humans()` adds online guests, who on the host are `RemotePlayer`s sitting
+in teammate slots. `game.net` is set only while hosting (`emit()` reports events to guests) and
+`game.mirror` only on a guest, whose `Game` is never simulated: `src/net/mirror.js` fills it from
+snapshots. A new effect or sound that guests should see or hear needs an event (see
+`netstate.js`); bump `PROTOCOL` in `net.js` when the messages or the map change. Still to do:
+reconnecting after a drop, host migration and difficulty scaling for more humans.

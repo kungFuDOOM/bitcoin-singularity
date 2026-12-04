@@ -3,8 +3,10 @@ import * as THREE from 'three';
 const rad = THREE.MathUtils.degToRad;
 
 /** window.__game hooks and URL presets for automated screenshots. */
-export function setupDebug(game, { deploy, params, input, tick, music }) {
+export function setupDebug(game, { deploy, params, input, tick, music, online }) {
   window.__game = {
+    /** Online play state. */
+    get net() { return online?.()?.info || { role: null, code: null, peers: 0, lastSnapshotAge: null }; },
     get state() { return game.state; },
     get phase() { return game.phase; },
     get player() { return game.player; },

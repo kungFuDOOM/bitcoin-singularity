@@ -9,6 +9,7 @@ const _v = new THREE.Vector3();
 const RIFLE = '<svg class="gun" viewBox="0 0 40 14"><path d="M0 5h9l2-2h8V1h5v2h7v2h9v2h-9v1h-6l1 5h-4l-2-5h-3l-2 4h-4l1-4H9L2 11H0z"/></svg>';
 const HEAD = '<svg class="hs" viewBox="0 0 16 16"><path d="M8 1a6 6 0 0 0-6 6c0 2 1 3.300 2.500 4.200V15h7v-3.800C13 10.300 14 9 14 7a6 6 0 0 0-6-6zM5.500 9a1.600 1.600 0 1 1 0-3.200 1.600 1.600 0 0 1 0 3.200zm5 0a1.600 1.600 0 1 1 0-3.200 1.600 1.600 0 0 1 0 3.200z" fill-rule="evenodd"/></svg>';
 const COLORS = { SATOSHI: '#ffc43a', HODL: '#4aa8ff', 'LASER EYES': '#7fd0ff' };
+const colorOf = (name) => (Object.hasOwn(COLORS, name) ? COLORS[name] : '#4aa8ff');
 
 /** Blood splatter around the screen edges, painted once. */
 function bloodTexture() {
@@ -84,7 +85,7 @@ export class HUD {
   callout(name, text) { if (this.calloutT <= 0) { this.calloutT = 2.5; this.toast(name, text); } }
   /** Kill feed line: killer, weapon, optional headshot, victim. */
   kill(killer, victim, { head = false, ally = false } = {}) {
-    const color = ally ? COLORS[killer] || '#4aa8ff' : '#ffc43a';
+    const color = ally ? colorOf(killer) : '#ffc43a';
     const middle = ally ? '<span class="sep">▸</span>' : `${RIFLE}${head ? HEAD : ''}`;
     this.push('feed', `<b style="color:${color}">${killer}</b>${middle}<em>${victim}</em>`, `entry${ally ? ' ally' : ' mine'}${head ? ' headshot' : ''}`, 4200, 5);
   }
@@ -140,7 +141,7 @@ export class HUD {
     const low = p.ammo <= 8;
     $('ammo').classList.toggle('low', low);
     const empty = p.ammo === 0 && p.reserve === 0;
-    const warn = !p.alive ? '' : p.reloading ? 'RELOADING' : empty ? 'NO AMMO' : low && p.reserve > 0 ? this.prompt.reload : low ? 'LOW AMMO' : '';
+    const warn = !p.alive ? (p.downT > 0 ? `DOWN · BACK IN ${Math.ceil(p.downT)}s` : '') : p.reloading ? 'RELOADING' : empty ? 'NO AMMO' : low && p.reserve > 0 ? this.prompt.reload : low ? 'LOW AMMO' : '';
     this.set('reload-prompt', warn, 'innerHTML');
     $('reload-prompt').className = p.reloading ? 'busy' : warn ? 'flash' : '';
     $('reload-prompt').style.setProperty('--p', p.reloadProgress.toFixed(3));
@@ -198,6 +199,8 @@ export class HUD {
       return true;
     });
 
+    // online players take over teammate slots, so tags come and go
+    for (const [t, tag] of this.tags) if (!game.teammates.includes(t)) { tag.remove(); this.tags.delete(t); }
     for (const t of game.teammates) {
       let tag = this.tags.get(t);
       if (!tag) {
@@ -213,6 +216,7 @@ export class HUD {
       tag.firstChild.textContent = t.alive ? t.name : `${t.name} · DOWN ${Math.ceil(t.downT)}s`;
       tag.lastChild.firstChild.style.width = `${(t.hp / t.maxHp) * 100}%`;
       tag.classList.toggle('down', !t.alive);
+      tag.classList.toggle('human', !!t.human);
     }
     this.scan(game, dt);
     this.minimap(game);
@@ -298,7 +302,7 @@ export class HUD {
       dot(e.pos.x, e.pos.z, e.kind === 'sentinel' ? 2.4 : 1.6, '#ff3526');
     }
     g.globalAlpha = 1;
-    for (const t of game.teammates) dot(t.pos.x, t.pos.z, 1.4, t.alive ? (t.name === 'SATOSHI' ? '#ffc43a' : '#4aa8ff') : '#777');
+    for (const t of game.teammates) dot(t.pos.x, t.pos.z, 1.4, t.alive ? (t.def.name === 'SATOSHI' ? '#ffc43a' : '#4aa8ff') : '#777');
     for (const k of game.pickups) {
       const { x, z } = k.mesh.position;
       g.fillStyle = k.type === 'qubit' ? '#5ff0ff' : '#ffd36a';

@@ -116,6 +116,13 @@ label { display: block; font-size: 11px; letter-spacing: .28em; opacity: .65; fo
 .tag div { width: 76px; height: 5px; margin: 2px auto 0; background: rgba(0, 0, 0, .65); }
 .tag i { display: block; height: 100%; background: #6fe06a; }
 .tag.down { color: #ff6a58; }
+.tag.human span { display: inline-block; padding: 1px 8px; font-size: 15px; font-weight: 900; letter-spacing: .1em; color: #fff; background: var(--ink); border-bottom: 2px solid var(--orange); }
+.tag.human.down span { color: #ff6a58; }
+.cta-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: center; }
+#online { color: #ffe2b0; border-color: rgba(247, 147, 26, .75); background: rgba(8, 5, 4, .78); font-size: 15px; font-weight: 800; padding: 11px 20px; }
+#online:hover { background: rgba(60, 34, 6, .9); }
+#online .pb, #online kbd { margin-left: 8px; margin-right: 0; }
+body.touching #online kbd { display: none; }
 
 .screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center; cursor: pointer; }
 #title { justify-content: space-between; padding: 3.2vh 20px 3vh; background: #120c0a var(--art) center / cover no-repeat; }

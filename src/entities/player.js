@@ -40,6 +40,7 @@ export class Player extends Actor {
     this.god = this.god || false;
     this.dryT = 0;
     this.overT = 0;
+    this.downT = 0; // seconds until an online revive
   }
 
   get reloading() { return this.reloadT > 0; }

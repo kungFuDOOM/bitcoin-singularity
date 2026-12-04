@@ -105,6 +105,8 @@ async function boot() {
   game.rumble = (strong, weak, ms) => { if (input.lastDevice === 'pad') pad.rumble(strong, weak, ms); };
 
   let hadLock = false, endedAt = 0;
+  /** The online session (src/net/), loaded only when online play is first opened. */
+  let online = null, onlineLoading = null;
   const show = (id) => {
     for (const s of ['title', 'pause', 'end']) $(s).classList.toggle('hidden', s !== id);
     $('hud').classList.toggle('hidden', game.state === 'title' || game.state === 'won' || game.state === 'lost');
@@ -120,6 +122,7 @@ async function boot() {
   };
   const play = (lock = true) => { audio.unlock(); setState('playing'); if (lock) input.lock(); };
   const deploy = (lock = true) => {
+    if (online?.isGuest) { audio.unlock(); notice('WAITING FOR HOST'); return; }
     game.reset();
     music.setIntensity(1, { calm: true }); // the countdown to first contact builds from here
     play(lock);
@@ -153,7 +156,14 @@ async function boot() {
   $('title').addEventListener('click', () => deploy());
   $('pause').addEventListener('click', () => play());
   $('restart').addEventListener('click', () => deploy());
-  $('quit').addEventListener('click', (e) => { e.stopPropagation(); game.reset(); music.setIntensity(0); setState('title'); });
+  const toTitle = () => { game.reset(); music.setIntensity(0); setState('title'); };
+  $('quit').addEventListener('click', (e) => { e.stopPropagation(); if (online?.isGuest) online.leave('You left the online game.'); else toTitle(); });
+  const loadOnline = () => (onlineLoading ||= import('./net/session.js').then((m) => (online = m.createSession({
+    game, input, pad, touch, audio, music, hud, setState, play, toTitle, tick: (dt) => tick(dt),
+    refreshPrompts: () => applyScheme(scheme, hud),
+  }))).catch((err) => { onlineLoading = null; notice('COULD NOT LOAD ONLINE PLAY'); throw err; }));
+  const openOnline = () => { audio.unlock(); loadOnline().then((s) => s.open()).catch(console.error); };
+  $('online').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); openOnline(); });
   canvas.addEventListener('mousedown', () => { audio.unlock(); if (game.state === 'playing' && !input.locked) input.lock(); });
   document.addEventListener('pointerlockchange', () => {
     if (input.locked) hadLock = true;
@@ -165,7 +175,9 @@ async function boot() {
       if (game.state === 'playing') pause();
       else if (game.state === 'paused' && e.code === 'KeyP') play();
     }
+    if (online?.panelOpen) return;
     if (e.code === 'Enter' && game.state === 'title') deploy();
+    if (e.code === 'KeyO' && !e.repeat && game.state === 'title') { e.preventDefault(); openOnline(); }
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -192,7 +204,9 @@ async function boot() {
     audio.unlock(true);
     const state = game.state;
     if (hit(PAD.VIEW)) toggleMute();
-    if (state === 'title') { if (hit(PAD.A) || hit(PAD.MENU)) deploy(false); }
+    if (online?.panelOpen) online.padMenu(pad.pressed);
+    else if (state === 'title' && hit(PAD.Y)) openOnline();
+    else if (state === 'title') { if (hit(PAD.A) || hit(PAD.MENU)) deploy(false); }
     else if (state === 'playing') { if (hit(PAD.MENU)) pause(); }
     else if (state === 'paused') {
       if (hit(PAD.A) || hit(PAD.MENU)) play(false);
@@ -208,11 +222,14 @@ async function boot() {
     pad.poll(dt);
     padMenus();
     const state = game.state;
-    if (state !== 'paused') {
+    // online, the menu never stops the fight
+    const running = !!online?.live;
+    if (state !== 'paused' || running) {
       time += dt;
-      if (state === 'playing') {
-        const cmd = input.command(dt);
-        game.update(dt, game.player.alive ? cmd : idle);
+      if (state === 'playing' || (state === 'paused' && running)) {
+        const cmd = state === 'playing' ? input.command(dt) : idle;
+        if (online?.isGuest) online.play(dt, cmd);
+        else game.update(dt, game.player.alive ? cmd : idle);
         touch.paint(game.player.sprinting || game.player.sprintLock);
         hud.update(game, dt);
         if (adapt) pipeline.adapt(adapt);
@@ -230,10 +247,11 @@ async function boot() {
       const p = game.player;
       audio.update(dt, { x: p.pos.x, z: p.pos.z, yaw: p.yaw }, game.core.pos, game.core.alive);
     }
+    online?.afterTick(dt);
     input.endFrame();
   };
 
-  const debug = setupDebug(game, { deploy, params, input, tick, music });
+  const debug = setupDebug(game, { deploy, params, input, tick, music, online: () => online });
 
   const clock = new THREE.Timer();
   let drawn = false;
@@ -251,6 +269,9 @@ async function boot() {
   setState('title');
   $('title').style.setProperty('--art', `url("${new URL(`${import.meta.env.BASE_URL}assets/keyart.jpg`, location.href).href}")`);
   debug.start();
+  // test hooks: ?host=1 opens a room, ?join=CODE joins one (?name=Foo sets the display name)
+  if (params.get('host') === '1') loadOnline().then((s) => s.host()).catch(console.error);
+  else if (params.get('join')) loadOnline().then((s) => s.join(params.get('join'))).catch(console.error);
   pipeline.renderer.setAnimationLoop(frame);
 }
 
