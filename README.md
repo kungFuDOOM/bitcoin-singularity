@@ -2,7 +2,9 @@
 
 Single-player browser FPS (Three.js + Vite). You are a Bitcoin coin mascot. With your squad
 (SATOSHI, HODL and LASER EYES) you hold a ruined city against five waves of Singularity
-machines, then destroy the Singularity Core in the central plaza.
+machines, then destroy the Singularity Core in the central plaza. The Singularity is running
+quantum: the core is a giant quantum computer trying to crack Bitcoin. Stop it.
+(Pure game fiction; nothing here is a claim about real quantum computers.)
 
 ## Run
 
@@ -42,6 +44,13 @@ the browser. Touch controls appear automatically on touch devices.
 - Health regenerates after a few seconds without being hit. Clearing a wave restores health
   and tops up reserve ammo. Robots sometimes drop orange ammo boxes.
 - Downed teammates return after 18 seconds, or when the wave ends.
+- **Quantum decryption** climbs all match, faster with more machines alive. Kills, cleared waves
+  and core damage push it back. At 100% you lose: BITCOIN CRACKED. Tuning is in `DECRYPT`
+  (`src/game/game.js`).
+- **Quantum Overcharge:** about 12% of kills drop a qubit, and one is guaranteed at wave 3. Only
+  you can pick it up: 10 seconds of extra damage and fire rate. Tuning is in `OVERCHARGE`
+  (`src/entities/quantum.js`).
+- **Phase Drones** (from wave 3) teleport 3–6 m and fire decryption beams.
 
 ## Debug hooks
 
@@ -52,13 +61,15 @@ the browser. Touch controls appear automatically on touch devices.
 | `?shot=title` | Title screen |
 | `?shot=combat` | Posed wave 3 firefight (god mode) |
 | `?shot=core` | Final core assault (god mode) |
+| `?shot=quantum` | Phase Drone mid-jump, Overcharge pickup and active Overcharge (god mode) |
 | `?shot=squad` | Teammates posed facing the camera |
 | `?shot=robot` | Grunt and Sentinel close-up |
 
 `window.__game` exposes `state`, `phase`, `player`, `teammates`, `enemies`, `core`, `wave`
 (6 = core phase), `kills`, `score`, `snapshot()`, `skipToWave(n)`, `setView(yawDeg, pitchDeg)`
 `godMode(bool)`, `corpses`, `input` (`state`, `move`, `look`, `fire`, `scheme`, `lastDevice`,
-`gamepad`) and `tick(dt, n)`, which steps the simulation without rendering.
+`gamepad`), `overcharge(on)`, `decryption`, `setDecryption(pct)`, `pickups`, `ghosts`
+and `tick(dt, n)`, which steps the simulation without rendering.
 
 ## Layout
 

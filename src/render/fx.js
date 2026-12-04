@@ -2,28 +2,29 @@ import * as THREE from 'three';
 import { rand, TAU } from '../core/utils.js';
 import { radialTexture, smokeTexture, bulletHoleTexture } from './textures.js';
 import { FOG_COLOR } from '../world/sky.js';
+import { glyphAtlas, GLYPH_CELLS, CYAN, VIOLET } from './quantumTextures.js';
 
 /** Pooled camera-facing particles drawn in a single instanced call. */
 class Particles {
-  constructor(max, texture, additive) {
+  constructor(max, texture, additive, cells = 1) {
     this.max = max;
     this.list = [];
     const g = new THREE.InstancedBufferGeometry();
     const q = new THREE.PlaneGeometry(1, 1);
     g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv);
     const attr = (n) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n).setUsage(THREE.DynamicDrawUsage);
-    this.aPos = attr(3); this.aCol = attr(4); this.aDat = attr(2);
+    this.aPos = attr(3); this.aCol = attr(4); this.aDat = attr(3);
     g.setAttribute('iPos', this.aPos); g.setAttribute('iCol', this.aCol); g.setAttribute('iDat', this.aDat);
     g.instanceCount = 0;
     const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: texture }, fogColor: { value: FOG_COLOR } },
+      uniforms: { map: { value: texture }, fogColor: { value: FOG_COLOR }, cells: { value: cells } },
       transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       vertexShader: `
-        attribute vec3 iPos; attribute vec4 iCol; attribute vec2 iDat;
+        attribute vec3 iPos; attribute vec4 iCol; attribute vec3 iDat; uniform float cells;
         varying vec2 vUv; varying vec4 vCol; varying float vFog;
         void main(){
-          vUv = uv; vCol = iCol;
+          vUv = (uv + vec2(mod(iDat.z, cells), cells - 1.0 - floor(iDat.z / cells))) / cells; vCol = iCol;
           vec4 mv = viewMatrix * vec4(iPos, 1.0);
           float c = cos(iDat.y), s = sin(iDat.y);
           mv.xy += mat2(c, s, -s, c) * position.xy * iDat.x;
@@ -52,7 +53,7 @@ class Particles {
     if (this.list.length >= this.max) this.list.shift();
     this.list.push({
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, age: 0, s0: 1, s1: 1, a: 1, fadeIn: 0.05,
-      r: 1, g: 1, b: 1, rot: rand(TAU), spin: 0, grav: 0, drag: 0, ...p,
+      r: 1, g: 1, b: 1, rot: rand(TAU), spin: 0, grav: 0, drag: 0, cell: 0, ...p,
     });
   }
 
@@ -73,7 +74,7 @@ class Particles {
       const alpha = p.a * Math.min(1, t / p.fadeIn) * (1 - t);
       this.aPos.setXYZ(n, p.x, p.y, p.z);
       this.aCol.setXYZW(n, p.r, p.g, p.b, alpha);
-      this.aDat.setXY(n, p.s0 + (p.s1 - p.s0) * t, p.rot);
+      this.aDat.setXYZ(n, p.s0 + (p.s1 - p.s0) * t, p.rot, p.cell);
       L[n++] = p;
     }
     L.length = n;
@@ -89,10 +90,11 @@ export class FX {
     this.glowTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(255,255,255,.75)'], [1, 'rgba(255,255,255,0)']]);
     this.smoke = new Particles(900, smokeTexture(), false);
     this.glow = new Particles(1600, this.glowTex, true);
-    scene.add(this.smoke.mesh, this.glow.mesh);
+    this.code = new Particles(700, glyphAtlas(), true, GLYPH_CELLS);
+    scene.add(this.smoke.mesh, this.glow.mesh, this.code.mesh);
 
     const tracerGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2);
-    this.tracers = Array.from({ length: 90 }, () => {
+    this.tracers = Array.from({ length: 160 }, () => {
       const m = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
       m.visible = false; scene.add(m);
       return { m, life: 0 };
@@ -196,6 +198,30 @@ export class FX {
     }
   }
 
+  /** One floating hex/key glyph, cyan or violet unless coloured. */
+  glyph(p) {
+    const [r, g, b] = p.color || (Math.random() < 0.55 ? CYAN : VIOLET);
+    this.code.emit({ cell: (Math.random() * GLYPH_CELLS * GLYPH_CELLS) | 0, rot: 0, life: 0.7, s0: 0.2, s1: 0.16, fadeIn: 0.08, r, g, b, ...p });
+  }
+
+  /** The glitchy burst of something phasing in or out. */
+  glitch(pos, scale = 1, count = 26) {
+    for (let i = 0; i < count; i++) {
+      this.glyph({
+        x: pos.x + rand(-0.45, 0.45) * scale, y: pos.y + rand(-0.9, 0.8) * scale, z: pos.z + rand(-0.45, 0.45) * scale,
+        vx: rand(-2.4, 2.4), vy: rand(-0.4, 1.8), vz: rand(-2.4, 2.4), drag: 3.5, life: rand(0.35, 0.85), s0: rand(0.13, 0.3) * scale, s1: 0.08,
+      });
+    }
+    // horizontal tear lines
+    for (let i = 0; i < 7; i++) {
+      const y = pos.y + rand(-0.9, 0.8) * scale, w = rand(0.3, 0.9) * scale, x = pos.x + rand(-0.4, 0.4);
+      this.tracer(new THREE.Vector3(x - w, y, pos.z), new THREE.Vector3(x + w, y, pos.z), i % 2 ? 0x2fd8ff : 0x9a4cff, 0.018, rand(0.08, 0.24));
+    }
+    this.sparks(pos, { x: 0, y: 0.5, z: 0 }, CYAN, 14, 5, 0.08);
+    this.sparks(pos, { x: 0, y: 0.5, z: 0 }, VIOLET, 14, 4, 0.09);
+    this.flash(pos, [0.9, 1.2, 3.2], 1.7 * scale, 0.16);
+  }
+
   explosion(pos, scale = 1) {
     this.flash(pos, [6, 3, 1], 3.5 * scale, 0.18);
     this.flashLight(pos, 0xff7a2a, 120 * scale, 0.45);
@@ -269,6 +295,7 @@ export class FX {
     this.ambient(dt, center);
     this.smoke.update(dt);
     this.glow.update(dt);
+    this.code.update(dt);
     for (const t of this.tracers) {
       if (!t.m.visible) continue;
       t.life -= dt;
@@ -314,6 +341,7 @@ export class FX {
   clear() {
     for (const d of this.debris) this.scene.remove(d.obj);
     this.debris.length = 0;
+    this.code.list.length = 0;
     for (const m of this.decals) m.visible = false;
     for (const c of this.chunks) c.m.visible = false;
     for (const t of this.tracers) t.m.visible = false;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BUILDINGS } from '../world/world.js';
 import { clamp } from '../core/utils.js';
+import { OVERCHARGE } from '../entities/quantum.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -48,6 +49,8 @@ export class HUD {
     this.numbers = []; this.indicators = [];
     this.bannerT = 0; this.markT = 0; this.vignette = 0; this.calloutT = 0; this.scanT = 0;
     $('banner').classList.remove('show');
+    $('overcharge').classList.remove('on');
+    $('hud').classList.remove('charged');
   }
 
   set(id, value, prop = 'textContent') {
@@ -148,6 +151,19 @@ export class HUD {
     const core = game.core;
     this.set('corebar', game.phase === 'core' ? 'block' : 'none', 'display');
     if (game.phase === 'core') this.set('core-fill', `${((core.hp / core.maxHp) * 100).toFixed(1)}%`, 'width');
+
+    const pct = Math.floor(game.decrypt);
+    this.set('decrypt-num', `${pct}%`);
+    this.set('decrypt-fill', `${game.decrypt.toFixed(1)}%`, 'width');
+    $('decrypt').classList.toggle('high', pct >= 60);
+    $('decrypt').classList.toggle('critical', pct >= 85);
+    const charged = p.overcharged && p.alive;
+    $('overcharge').classList.toggle('on', charged);
+    this.el.classList.toggle('charged', charged);
+    if (charged) {
+      this.set('overcharge-fill', `${((p.overT / OVERCHARGE.time) * 100).toFixed(1)}%`, 'width');
+      this.set('overcharge-num', `${p.overT.toFixed(1)}s`);
+    }
 
     const gap = 5 + Math.max(0, p.spread) * 18 + p.bloom * 20;
     $('crosshair').style.setProperty('--gap', `${gap.toFixed(1)}px`);
@@ -261,8 +277,12 @@ export class HUD {
     }
     g.globalAlpha = 1;
     for (const t of game.teammates) dot(t.pos.x, t.pos.z, 1.4, t.alive ? (t.name === 'SATOSHI' ? '#ffc43a' : '#4aa8ff') : '#777');
-    g.fillStyle = '#ffd36a';
-    for (const k of game.pickups) g.fillRect(k.mesh.position.x - 0.7, k.mesh.position.z - 0.7, 1.4, 1.4);
+    for (const k of game.pickups) {
+      const { x, z } = k.mesh.position;
+      g.fillStyle = k.type === 'qubit' ? '#5ff0ff' : '#ffd36a';
+      if (k.type !== 'qubit') { g.fillRect(x - 0.7, z - 0.7, 1.4, 1.4); continue; }
+      g.beginPath(); g.moveTo(x, z - 2.2); g.lineTo(x + 2.2, z); g.lineTo(x, z + 2.2); g.lineTo(x - 2.2, z); g.fill();
+    }
     g.restore();
     g.fillStyle = '#fff';
     g.beginPath(); g.moveTo(S / 2, S / 2 - 7); g.lineTo(S / 2 + 5, S / 2 + 5); g.lineTo(S / 2, S / 2 + 2); g.lineTo(S / 2 - 5, S / 2 + 5); g.fill();

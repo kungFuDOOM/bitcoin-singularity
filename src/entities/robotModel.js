@@ -40,8 +40,8 @@ function plate(w, h, d, bottom = 1, top = 1, r = 0.04) {
 const dome = (r, arc) => new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI * arc);
 
 function build(M, type) {
-  const heavy = type === 'sentinel';
-  const A = heavy ? M.sentinelArmor : M.armor, B = M.gunmetal, D = M.darkMetal, G = M.robotRed;
+  const heavy = type === 'sentinel', phase = type === 'phase';
+  const A = heavy ? M.sentinelArmor : phase ? M.phaseArmor : M.armor, B = M.gunmetal, D = M.darkMetal, G = phase ? M.phaseGlow : M.robotRed;
   const w = heavy ? 1.18 : 1, t = heavy ? 1.22 : 1; // torso width and limb thickness
   const root = new THREE.Group();
   const names = {};
@@ -109,11 +109,24 @@ function build(M, type) {
     }
   });
   names.torso = torso;
+  if (phase) {
+    // loose slivers of the drone that never quite finish arriving, plus violet seams
+    const b = new Builder(), V = M.violetGlow;
+    for (const [x, y, z, w, h] of [[0.56, 0.86, -0.12, 0.17, 0.03], [-0.6, 0.76, -0.05, 0.12, 0.025], [0.5, 0.28, -0.1, 0.1, 0.02], [-0.47, 0.34, 0.02, 0.19, 0.022], [0.3, 1.38, -0.15, 0.13, 0.025], [-0.34, 1.22, -0.1, 0.07, 0.05], [0.66, 0.6, 0.02, 0.05, 0.05]]) {
+      b.add(x > 0 ? V : G, rbox(w, h, 0.03, 0.006, 1), x, y, z);
+    }
+    for (const s of [-1, 1]) {
+      b.add(V, rbox(0.014, 0.3, 0.014, 0.004, 1), s * 0.285, 0.55, 0.14, 0, 0, -s * 0.28);
+      b.add(V, rbox(0.19, 0.016, 0.014, 0.004, 1), s * 0.17, 0.725, 0.165, 0, s * 0.2, s * 0.14);
+    }
+    b.add(V, torus(0.28, 0.012, 6, 40), 0, 1.06, -0.19, 0.12, 0, 0);
+    b.build(torso);
+  }
 
   names.head = part(torso, 0, 0.99, 0.045, (b) => {
     b.add(D, sphere(0.15, 20, 16), 0, 0.015, -0.025, 0, 0, 0, 0.98, 1.28, 1.05);
     b.add(A, dome(0.162, 0.4), 0, 0.045, -0.035, -0.45, 0, 0, 1, 1.2, 1.08);
-    b.add(M.robotFace, faceGeo(), 0, 0, 0.025);
+    b.add(phase ? M.phaseFace : M.robotFace, faceGeo(), 0, 0, 0.025);
     for (const s of [-1, 1]) {
       b.add(D, cyl(0.055, 0.055, 0.05, 10), s * 0.152, 0, -0.03, 0, 0, Math.PI / 2);
       b.add(A, rbox(0.025, 0.24, 0.07, 0.01, 1), s * 0.173, 0.11, -0.05, -0.25, 0, -s * 0.15);

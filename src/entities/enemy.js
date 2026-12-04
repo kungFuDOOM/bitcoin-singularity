@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { createRobot, animateRobot } from './robotModel.js';
 import { Corpse } from './corpse.js';
+import { Afterimage, findPhaseSpot } from './quantum.js';
 import { angleDamp, damp, rand, raySphere, clamp } from '../core/utils.js';
 
 export const TYPES = {
   grunt: { hp: 90, radius: 0.45, speed: 3.3, scale: 1, range: 26, near: 7, damage: 8, spread: 0.034, burst: [1, 3], gap: 0.2, rest: [1.1, 2.3], score: 100, boltSpeed: 38 },
+  // from wave 3: a grunt that teleports and fires decryption beams
+  phase: { hp: 85, radius: 0.45, speed: 3.4, scale: 1, range: 26, near: 7, damage: 8, spread: 0.032, burst: [1, 3], gap: 0.22, rest: [1.2, 2.3], score: 180, boltSpeed: 34 },
   sentinel: { hp: 620, radius: 0.65, speed: 2.1, scale: 1.42, range: 28, near: 8, damage: 9, spread: 0.042, burst: [5, 8], gap: 0.11, rest: [1.8, 2.8], score: 500, boltSpeed: 34 },
 };
 
@@ -32,6 +35,7 @@ export class Enemy extends Actor {
     this.burst = 0; this.shotT = 0; this.restT = rand(0.9, 1.8);
     this.phase = rand(6); this.amount = 0; this.flinch = 0; this.headSnap = 0; this.twist = 0; this.stagger = 0; this.pingT = 0;
     this.yaw = Math.atan2(-pos.x, -pos.z);
+    this.phaseT = rand(1.6, 3.6); this.arrive = 0; this.moteT = rand(1);
     this.sync(0);
   }
 
@@ -70,7 +74,7 @@ export class Enemy extends Actor {
     if (!los || dist > this.T.range) { this.mode = 'advance'; this.goal = best.pos; return; }
     if (this.modeT > 0 && this.mode !== 'advance') return;
     this.modeT = rand(1.4, 3.4);
-    if (this.kind === 'grunt' && Math.random() < 0.45) {
+    if (this.kind !== 'sentinel' && Math.random() < 0.45) {
       const t = best.center();
       const options = game.world.coverPoints.filter((c) => {
         const d = c.distanceTo(this.pos), dt = c.distanceTo(best.pos);
@@ -112,7 +116,45 @@ export class Enemy extends Actor {
     this.flinch = damp(this.flinch, 0, 8, dt);
     this.headSnap = damp(this.headSnap, 0, 9, dt);
     if (this.stagger <= 0) this.fire(game, dt, face);
+    this.quantum(game, dt);
     this.sync(time);
+  }
+
+  /** Phase Drones jump; Sentinels from wave 3 just shimmer. */
+  quantum(game, dt) {
+    this.arrive = Math.max(0, this.arrive - dt);
+    this.moteT -= dt;
+    const drone = this.kind === 'phase';
+    if (this.moteT <= 0 && (drone || (this.kind === 'sentinel' && game.wave >= 3))) {
+      this.moteT = drone ? rand(0.12, 0.3) : rand(0.18, 0.45);
+      const s = this.T.scale;
+      game.fx.glyph({ x: this.pos.x + rand(-0.55, 0.55) * s, y: this.pos.y + rand(0.3, 2.1) * s, z: this.pos.z + rand(-0.55, 0.55) * s, vy: rand(0.2, 0.7), life: rand(0.35, 0.7), s0: drone ? 0.13 : 0.1, s1: 0.06, a: drone ? 0.8 : 0.45 });
+    }
+    if (!drone) return;
+    this.phaseT -= dt;
+    if (this.phaseT > 0 || this.stagger > 0) return;
+    this.phaseT = this.phaseJump(game) ? rand(3.2, 6) : 0.6;
+  }
+
+  /** Teleports a few metres, leaving a ghost behind. Returns false if there is nowhere legal to go. */
+  phaseJump(game, to = findPhaseSpot(game, this)) {
+    if (!to) return false;
+    const from = this.center();
+    this.sync(0);
+    const ghost = new Afterimage(game.scene, this.model.root);
+    game.ghosts.push(ghost);
+    game.fx.glitch(from);
+    this.pos.copy(to);
+    this.vel.set(0, 0, 0); this.vy = 0;
+    this.path = []; this.pathT = 0; this.goal = null; this.modeT = 0; this.thinkT = 0.05;
+    if (this.target) this.yaw = Math.atan2(this.target.pos.x - to.x, this.target.pos.z - to.z);
+    // a beat to reorient, so a jump is never an instant ambush
+    this.burst = 0; this.restT = Math.max(this.restT, 0.55);
+    this.arrive = 0.35;
+    game.fx.glitch(this.center(), 0.9, 18);
+    game.audio.play('glitch', to, 0.9);
+    this.sync(0);
+    return ghost;
   }
 
   fire(game, dt, face) {
@@ -147,6 +189,12 @@ export class Enemy extends Actor {
     r.scale.set(this.T.scale * (2 - k), this.T.scale * k, this.T.scale * (2 - k));
     animateRobot(this.model, this.phase, this.amount, time + this.id);
     const p = this.model.parts;
+    if (this.kind === 'phase') {
+      // signal tearing: stronger just after a jump
+      const tear = Math.sin(time * 31 + this.id * 7) * Math.sin(time * 4.3 + this.id) > 0.82 || this.arrive > 0;
+      p.torso.position.x = tear ? Math.sin(time * 97) * (0.025 + this.arrive * 0.25) : 0;
+      if (this.arrive > 0) r.scale.x *= 1 + Math.sin(time * 71) * this.arrive;
+    }
     p.torso.rotation.x -= this.flinch * 0.34;
     p.torso.rotation.y += this.twist * this.flinch * 0.32;
     p.head.rotation.x = -this.headSnap * 0.65;
@@ -183,6 +231,7 @@ export class Enemy extends Actor {
   die(game, dir, head = false) {
     game.corpses.push(new Corpse(this, dir, head, game));
     game.fx.sparks(this.center(), { x: 0, y: 1, z: 0 }, [5, 2, 0.6], 18, 5, 0.08);
+    if (this.kind === 'phase') { game.fx.glitch(this.center()); game.audio.play('glitch', this.pos, 0.6); }
     game.audio.play('collapse', this.pos, this.kind === 'sentinel' ? 1.2 : 0.8);
   }
 }

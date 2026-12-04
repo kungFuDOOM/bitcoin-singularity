@@ -146,8 +146,65 @@ export class Viewmodel {
     this.light.position.set(0.05, 0.08, -0.62);
     gun.add(this.light);
     this.muzzleLocal = new THREE.Vector3(0, 0.008, -0.64);
+    this.flashMats = [[flashMat, flashMat.color.clone(), new THREE.Color(1.2, 4.2, 8)], [petal, petal.color.clone(), new THREE.Color(3.4, 1.2, 7)]];
+    this.buildAura(gun, M.glowTex);
     this.scene.add(gun);
     this.flashT = 0; this.kick = 0; this.roll = 0; this.swayX = 0; this.swayY = 0; this.sprint = 0; this.lastReload = 0;
+  }
+
+  /** Quantum Overcharge dressing: two energy strands wound round the rifle, with sparks running along them. */
+  buildAura(gun, glowTex) {
+    const aura = (this.aura = new THREE.Group());
+    const additive = (r, g, b) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    const strand = (offset, i) => {
+      const t = i / 90, a = offset + t * Math.PI * 7, r = 0.058 + Math.sin(i * 2.7 + offset) * 0.006;
+      return new THREE.Vector3(Math.cos(a) * r, 0.008 + Math.sin(a) * r * 1.15, 0.07 - t * 0.69);
+    };
+    this.auraMats = [additive(0.12, 1.35, 2.1), additive(1.15, 0.22, 2.3)];
+    this.strands = this.auraMats.map((mat, k) => {
+      const curve = new THREE.CatmullRomCurve3(Array.from({ length: 91 }, (_, i) => strand(k * Math.PI, i)));
+      const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 220, 0.0017, 4), mat);
+      aura.add(mesh);
+      return { mesh, curve };
+    });
+    const rails = new THREE.Group();
+    for (const s of [-1, 1]) {
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.004, 0.46), this.auraMats[s > 0 ? 0 : 1]);
+      line.position.set(s * 0.0395, 0.027, -0.17);
+      rails.add(line);
+    }
+    aura.add(rails);
+    this.motes = Array.from({ length: 8 }, (_, i) => {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: i % 2 ? new THREE.Color(1.5, 0.45, 3.2) : new THREE.Color(0.3, 2.1, 3.2), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      aura.add(m);
+      return m;
+    });
+    aura.visible = false;
+    gun.add(aura);
+    this.auraLight = new THREE.PointLight(0x58b8ff, 0, 1.6, 1.5);
+    this.auraLight.position.set(-0.12, 0.12, -0.2);
+    gun.add(this.auraLight);
+  }
+
+  updateAura(player, time) {
+    const on = player.overT > 0 && player.alive;
+    for (const [mat, normal, charged] of this.flashMats) mat.color.copy(on ? charged : normal);
+    this.aura.visible = on;
+    this.auraLight.intensity = on ? 0.32 + Math.sin(time * 23) * 0.08 : 0;
+    if (!on) return;
+    // flickers as the charge runs out, and thins down the sights so the dot stays clear
+    const fading = player.overT < 2 && Math.sin(time * 28) < 0;
+    const k = (1 - player.ads * 0.8) * (fading ? 0.3 : 1);
+    this.auraMats.forEach((m, i) => (m.opacity = k * (0.6 + 0.3 * Math.sin(time * 17 + i * 2.4))));
+    this.strands.forEach((s, i) => {
+      const wobble = 1 + Math.sin(time * 31 + i * 3) * 0.045;
+      s.mesh.scale.set(wobble, wobble, 1);
+    });
+    this.motes.forEach((m, i) => {
+      const u = (((time * (0.75 + (i % 3) * 0.2) + i / 8) % 1) + 1) % 1;
+      this.strands[i % 2].curve.getPoint(u, m.position);
+      m.scale.setScalar((0.019 + Math.sin(time * 19 + i * 5) * 0.007) * k);
+    });
   }
 
   fire() {
@@ -250,8 +307,10 @@ export class Viewmodel {
       rl.tilt * 0.5 - rl.rack * 0.62 + sp * 0.34 + this.swayX * 0.8 * free + this.roll * k * lerp(0.05, 0.012, a) + sl * 0.3 * free,
     );
     this.aimArms();
+    this.updateAura(player, time);
     this.flashT -= dt;
     this.flash.visible = this.flashT > 0;
     this.light.intensity = this.flashT > 0 ? 3.2 : 0;
+    this.light.color.set(player.overT > 0 ? 0x70b0ff : 0xffa040);
   }
 }

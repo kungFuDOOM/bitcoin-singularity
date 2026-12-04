@@ -117,6 +117,23 @@ export class Audio {
       case 'hurt': this.tone(o, { type: 'sawtooth', f0: 190, f1: 60, dur: 0.18, gain: 0.45 }); this.burst(o, { f0: 700, f1: 100, dur: 0.2, gain: 0.6 }); break;
       case 'step': this.burst(o, { f0: rand(500, 800), f1: 120, dur: 0.08, gain: 0.25 }); break;
       case 'pickup': this.tone(o, { f0: 660, dur: 0.09, gain: 0.3 }); this.tone(o, { f0: 990, dur: 0.14, gain: 0.3, delay: 0.08 }); break;
+      case 'glitch':
+        for (let i = 0; i < 6; i++) this.tone(o, { type: 'square', f0: rand(180, 2800), f1: rand(120, 3200), dur: 0.028, gain: 0.2, delay: i * 0.03 });
+        this.burst(o, { type: 'bandpass', f0: 6000, f1: 700, dur: 0.22, gain: 0.5, q: 5 });
+        break;
+      case 'decrypt':
+        for (let i = 0; i < 4; i++) this.tone(o, { type: 'square', f0: rand(900, 2600), f1: rand(300, 900), dur: 0.04, gain: 0.16, delay: i * 0.034 });
+        this.tone(o, { type: 'sawtooth', f0: 760, f1: 150, dur: 0.2, gain: 0.22 });
+        break;
+      case 'overcharge':
+        [523, 784, 1046, 1568, 2093].forEach((f, i) => this.tone(o, { type: 'triangle', f0: f, f1: f * 1.02, dur: 0.3, gain: 0.28, delay: i * 0.055 }));
+        this.tone(o, { type: 'sawtooth', f0: 70, f1: 620, dur: 0.5, gain: 0.3 });
+        this.burst(o, { type: 'bandpass', f0: 500, f1: 7000, dur: 0.45, gain: 0.5, q: 3 });
+        break;
+      case 'overend': this.tone(o, { type: 'sawtooth', f0: 600, f1: 70, dur: 0.45, gain: 0.25 }); break;
+      case 'zap': this.tone(o, { type: 'square', f0: rand(1900, 2300), f1: 500, dur: 0.07, gain: 0.12 }); break;
+      case 'qdrop': [1318, 1975].forEach((f, i) => this.tone(o, { f0: f, dur: 0.3, gain: 0.3, delay: i * 0.1 })); break;
+      case 'alarm': [0, 0.26].forEach((delay) => this.tone(o, { type: 'square', f0: 740, f1: 520, dur: 0.18, gain: 0.16, delay })); break;
       case 'wave':
         for (const [i, f] of [110, 110, 146].entries()) this.tone(o, { type: 'sawtooth', f0: f, f1: f * 0.97, dur: 0.55, gain: 0.22, delay: i * 0.28 });
         break;

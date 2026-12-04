@@ -3,6 +3,7 @@ import { Builder, cyl, rbox, torus, limb } from '../render/builder.js';
 import { toTexture } from '../render/textures.js';
 import { Collision } from './collision.js';
 import { createSky, FOG_COLOR, SUN_DIR } from './sky.js';
+import { QuantumProps } from './quantumProps.js';
 import { seeded, matrix, TAU } from '../core/utils.js';
 
 // [centerX, centerZ, width, depth, floors, material]
@@ -41,6 +42,7 @@ export class World {
     this.skyline(b);
     this.props(b);
     b.build(this.root);
+    this.quantum = new QuantumProps(this.root, this.collision, mats);
     this.rubble();
     this.fireLights();
   }
@@ -393,6 +395,7 @@ export class World {
   update(t, camera) {
     this.sky.position.copy(camera.position);
     this.sky.material.uniforms.time.value = t;
+    this.quantum.update(t);
     this.lightsFire.forEach((l, i) => {
       l.intensity = l.userData.base * (0.8 + 0.2 * Math.sin(t * 11 + i * 3) + 0.15 * Math.sin(t * 27 + i) + Math.random() * 0.08);
     });

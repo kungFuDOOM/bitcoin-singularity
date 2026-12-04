@@ -6,15 +6,34 @@ import { SingularityCore } from '../entities/core.js';
 import { Nav } from '../world/nav.js';
 import { SPAWNS } from '../world/world.js';
 import { rbox } from '../render/builder.js';
+import { OVERCHARGE, createQubit, animateQubit } from '../entities/quantum.js';
+import { CYAN, VIOLET } from '../render/quantumTextures.js';
 import { rand, pick, raySphere } from '../core/utils.js';
 
 export const WAVES = [
   { grunt: 6, sentinel: 0, alive: 5 },
   { grunt: 9, sentinel: 0, alive: 6 },
-  { grunt: 10, sentinel: 1, alive: 7 },
-  { grunt: 12, sentinel: 2, alive: 8 },
-  { grunt: 13, sentinel: 3, alive: 9 },
+  { grunt: 7, phase: 3, sentinel: 1, alive: 7 },
+  { grunt: 8, phase: 4, sentinel: 2, alive: 8 },
+  { grunt: 8, phase: 5, sentinel: 3, alive: 9 },
 ];
+const WAVE_NOTES = ['The Singularity is decrypting Bitcoin', 'Qubit relays are feeding the core', 'Phase Drones detected', 'Entangled swarm — Sentinels shimmering', 'Quantum decryption surging'];
+const NAMES = { grunt: 'Grunt', phase: 'Phase Drone', sentinel: 'Sentinel' };
+
+/**
+ * The core's progress at cracking Bitcoin, in percent. It climbs all match, faster
+ * with the shield up and machines alive; kills and core damage push it back.
+ */
+export const DECRYPT = {
+  start: 12,
+  intermission: 0.08,
+  wave: [0.19, 0.019], // base %/s, plus per living machine
+  core: [0.22, 0.008],
+  kill: { grunt: 0.3, phase: 0.5, sentinel: 1.5 },
+  waveClear: 2,
+  coreDamage: 20, // total pushed back by chewing through the whole core
+  warnings: [[50, 'SATOSHI', 'Decryption past 50%. Keep dropping them!'], [75, 'HODL', '75% decrypted! Stop that core!'], [90, 'LASER EYES', 'It\'s about to crack Bitcoin! MOVE!']],
+};
 
 export class Game {
   rumble() {} // replaced by the input layer when a controller is in use
@@ -27,14 +46,20 @@ export class Game {
     this.teammates = SQUAD.map((d) => new Teammate(scene, materials, d));
     this.enemies = [];
     this.corpses = [];
+    this.ghosts = [];
     this.bolts = [];
     this.pickups = [];
     this.boltGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.95, 6).rotateX(Math.PI / 2);
     this.boltMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 0.35, 0.2) });
     this.pickupGeo = rbox(0.42, 0.26, 0.28, 0.05);
     this.pickupMat = new THREE.MeshStandardMaterial({ color: 0xf7931a, emissive: 0xf7931a, emissiveIntensity: 0.9, metalness: 0.5, roughness: 0.4 });
+    this.beamGeo = new THREE.CylinderGeometry(0.032, 0.032, 1.5, 6).rotateX(Math.PI / 2);
+    this.beamShellGeo = new THREE.CylinderGeometry(0.085, 0.085, 1.15, 8, 1, true).rotateX(Math.PI / 2);
+    this.beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 4.4, 5.5) });
+    this.beamShellMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 0.2, 2.8), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
     this.muzzleLight = new THREE.PointLight(0xffa850, 0, 14, 1.7);
-    scene.add(this.muzzleLight);
+    this.qubitLight = new THREE.PointLight(0x6a8cff, 0, 9, 1.7);
+    scene.add(this.muzzleLight, this.qubitLight);
     this.state = 'title';
     this.reset();
   }
@@ -53,8 +78,9 @@ export class Game {
     this.wave = 0; this.phase = 'intermission'; this.timer = 4;
     this.queue = []; this.spawnT = 0; this.kills = 0; this.score = 0; this.headshots = 0;
     this.endT = 0; this.time = 0;
+    this.decrypt = DECRYPT.start; this.warned = 0;
     this.hud.reset();
-    this.hud.objective('Hold position. The machines are coming.');
+    this.hud.objective('STOP THE QUANTUM DECRYPTION');
   }
 
   startWave(n) {
@@ -62,10 +88,19 @@ export class Game {
     this.phase = 'wave';
     const w = WAVES[n - 1];
     this.queue = Array(w.grunt).fill('grunt');
-    for (let i = 0; i < w.sentinel; i++) this.queue.splice(Math.floor(w.grunt * (0.4 + (0.5 * i) / w.sentinel)) + i, 0, 'sentinel');
+    const phased = w.phase || 0;
+    // the first Phase Drone arrives early so the new threat is met straight away
+    for (let i = 0; i < phased; i++) this.queue.splice(1 + Math.floor((i * this.queue.length) / phased), 0, 'phase');
+    const regular = this.queue.length;
+    for (let i = 0; i < w.sentinel; i++) this.queue.splice(Math.floor(regular * (0.4 + (0.5 * i) / w.sentinel)) + i, 0, 'sentinel');
     this.spawnT = 0.2;
-    this.hud.banner(`WAVE ${n}`, w.sentinel ? 'Sentinel class detected' : 'Singularity drones inbound');
+    this.hud.banner(`WAVE ${n}`, WAVE_NOTES[n - 1]);
     this.audio.play('wave');
+    if (n === 3) {
+      this.dropQubit(this.spotAhead(7), 45);
+      this.audio.play('qdrop');
+      this.hud.toast('SATOSHI', 'Quantum cell dead ahead. Grab it and overcharge!');
+    }
   }
 
   startCorePhase() {
@@ -74,16 +109,17 @@ export class Game {
     this.core.shielded = false;
     this.queue = []; this.spawnT = 3;
     this.player.reserve = 270;
-    this.hud.banner('SHIELD DOWN', 'Destroy the Singularity Core');
-    this.hud.objective('Destroy the SINGULARITY CORE at the centre of the plaza');
-    this.hud.toast('SATOSHI', 'The shield\'s down! Light up that core!');
+    this.hud.banner('QUANTUM SHIELD DOWN', 'Destroy the core');
+    this.hud.objective('QUANTUM SHIELD DOWN — DESTROY THE CORE');
+    this.hud.toast('SATOSHI', 'The shield\'s down! Light up that quantum core!');
     this.audio.play('wave'); this.audio.play('explosion', this.core.pos, 1);
   }
 
   clearMachines() {
     for (const e of this.enemies) this.scene.remove(e.model.root);
     for (const c of this.corpses) c.remove(this);
-    this.enemies.length = 0; this.corpses.length = 0;
+    for (const g of this.ghosts) g.remove();
+    this.enemies.length = 0; this.corpses.length = 0; this.ghosts.length = 0;
   }
 
   /** Look-speed multiplier for sticks: slows slightly while the crosshair is over a visible machine. */
@@ -105,6 +141,8 @@ export class Game {
   skipToWave(n) {
     this.clearMachines();
     this.core.reset();
+    this.removePickups((k) => k.type === 'qubit');
+    if (this.decrypt >= 100) { this.decrypt = DECRYPT.start; this.warned = 0; }
     if (n > WAVES.length) this.startCorePhase();
     else this.startWave(Math.max(1, n | 0));
   }
@@ -139,9 +177,17 @@ export class Game {
       if (ct < t) { t = ct; core = this.core; enemy = null; }
     }
     const end = origin.clone().addScaledVector(dir, t);
+    const charged = this.player.overcharged, boost = charged ? OVERCHARGE.damage : 1;
     this.viewmodel.fire();
     const muzzle = this.viewmodel.muzzleWorld(this.camera);
-    this.fx.tracer(muzzle.clone().addScaledVector(dir, 0.6), end, 0xffc266, 0.007, 0.06);
+    const start = muzzle.clone().addScaledVector(dir, 0.6);
+    if (charged) {
+      this.zapFlip = !this.zapFlip;
+      this.fx.tracer(start, end, this.zapFlip ? 0x35d6ff : 0xa050ff, 0.017, 0.11);
+      this.fx.sparks(end, dir.clone().negate(), this.zapFlip ? CYAN : VIOLET, 5, 4, 0.08);
+      this.audio.play('zap', null, 0.7);
+    } else this.fx.tracer(start, end, 0xffc266, 0.007, 0.06);
+    this.muzzleLight.color.set(charged ? 0x6aa0ff : 0xffa850);
     this.muzzleLight.position.copy(origin).addScaledVector(dir, 1.1);
     this.muzzleT = 0.055;
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
@@ -152,7 +198,7 @@ export class Game {
 
     if (enemy) {
       const head = part === 'head';
-      const dmg = Math.round((head ? 56 : part === 'limb' ? 19 : 25) * rand(0.92, 1.08));
+      const dmg = Math.round((head ? 56 : part === 'limb' ? 19 : 25) * boost * rand(0.92, 1.08));
       this.hud.damageNumber(end, dmg, head);
       const killed = this.damageEnemy(enemy, dmg, { point: end, dir, head, source: this.player });
       this.hud.hitmarker(killed, head);
@@ -166,9 +212,10 @@ export class Game {
         this.audio.play('shield', end, 0.8);
         if (!this.shieldHint) { this.shieldHint = true; this.hud.toast('LASER EYES', 'Core\'s shielded! Clear the waves first.'); }
       } else {
-        this.hud.damageNumber(end, 24, false);
+        const dmg = Math.round(24 * boost);
+        this.hud.damageNumber(end, dmg, false);
         this.hud.hitmarker(false, false);
-        this.damageCore(24, end, this.player);
+        this.damageCore(dmg, end, this.player);
         this.audio.play('hit');
       }
     } else if (wall) {
@@ -186,27 +233,30 @@ export class Game {
     e.hp = 0;
     e.die(this, dir, head);
     const mine = source === this.player;
-    const name = e.kind === 'sentinel' ? 'Sentinel' : 'Grunt';
+    const name = NAMES[e.kind];
+    this.pushDecryption(DECRYPT.kill[e.kind]);
     this.hud.kill(mine ? 'You' : source.name, name, { head, ally: !mine });
     if (mine) {
       const points = e.T.score + (head ? 50 : 0);
       this.kills++;
       this.score += points;
       if (head) this.headshots++;
-      this.hud.popup(points, head ? 'HEADSHOT' : e.kind === 'sentinel' ? 'SENTINEL DOWN' : '');
+      this.hud.popup(points, head ? 'HEADSHOT' : e.kind === 'grunt' ? '' : `${name.toUpperCase()} DOWN`);
     } else {
       this.score += Math.round(e.T.score * 0.25);
       if (Math.random() < 0.25) this.hud.callout(source.name, pick(['Got one!', 'Scrap metal!', 'To the moon!', 'Few understand.']));
     }
     if (e.kind === 'sentinel' || Math.random() < 0.42) this.dropAmmo(e.pos);
+    if (this.phase !== 'victory' && Math.random() < OVERCHARGE.dropChance) this.dropQubit(new THREE.Vector3(e.pos.x + 0.7, e.pos.y, e.pos.z));
     return true;
   }
 
   damageCore(amount, point, source) {
     const c = this.core;
-    if (!c.vulnerable) return;
+    if (!c.vulnerable || this.phase === 'cracked' || this.phase === 'defeat') return;
     const before = c.hp;
     c.hp = Math.max(0, c.hp - amount * (source === this.player ? 1 : 0.6));
+    this.pushDecryption(((before - c.hp) / c.maxHp) * DECRYPT.coreDamage);
     c.hitFlash = 1;
     this.score += source === this.player ? 5 : 0;
     const n = point.clone().sub(c.aimPoint).normalize();
@@ -226,17 +276,20 @@ export class Game {
     this.bolts.length = 0;
     this.fx.explosion(this.core.aimPoint, 4);
     this.audio.play('explosion', null, 1.2);
-    this.hud.banner('CORE DESTROYED', 'The Singularity is offline');
+    this.hud.banner('CORE DESTROYED', 'Decryption stopped — Bitcoin is safe');
+    this.hud.objective('DECRYPTION STOPPED');
   }
 
   spawnBolt(pos, dir, speed, damage, owner) {
-    const mesh = new THREE.Mesh(this.boltGeo, this.boltMat);
+    const beam = owner.kind === 'phase';
+    const mesh = new THREE.Mesh(beam ? this.beamGeo : this.boltGeo, beam ? this.beamMat : this.boltMat);
+    if (beam) mesh.add(new THREE.Mesh(this.beamShellGeo, this.beamShellMat));
     mesh.position.copy(pos);
     mesh.lookAt(pos.clone().add(dir));
     this.scene.add(mesh);
-    this.bolts.push({ mesh, dir: dir.clone(), speed, damage, source: owner.pos.clone(), life: 2.5 });
-    this.fx.flash(pos, [5, 0.4, 0.2], 0.55, 0.09);
-    this.audio.play('laser', pos, 0.65);
+    this.bolts.push({ mesh, dir: dir.clone(), speed, damage, source: owner.pos.clone(), life: 2.5, beam, codeT: 0 });
+    this.fx.flash(pos, beam ? [0.8, 2.4, 4.5] : [5, 0.4, 0.2], 0.55, 0.09);
+    this.audio.play(beam ? 'decrypt' : 'laser', pos, 0.65);
   }
 
   updateBolts(dt) {
@@ -258,13 +311,16 @@ export class Game {
         const point = o.clone().addScaledVector(b.dir, t);
         if (victim === p) this.hurtPlayer(b.damage, b.source);
         else { victim.damage(this, b.damage); this.fx.sparks(point, b.dir.clone().negate(), [5, 2, 0.4], 8, 4, 0.08); }
+        if (b.beam) for (let i = 0; i < 6; i++) this.fx.glyph({ x: point.x, y: point.y, z: point.z, vx: rand(-1.5, 1.5), vy: rand(-0.5, 1.5), vz: rand(-1.5, 1.5), drag: 3, life: 0.45 });
       } else if (wall) {
-        this.fx.sparks(wall.point, wall.normal, [5, 0.5, 0.2], 9, 4, 0.08);
+        this.fx.sparks(wall.point, wall.normal, b.beam ? CYAN : [5, 0.5, 0.2], 9, 4, 0.08);
         this.fx.decal(wall.point, wall.normal);
-        this.fx.flash(wall.point, [4, 0.4, 0.2], 0.5, 0.1);
+        this.fx.flash(wall.point, b.beam ? [0.9, 1.4, 4] : [4, 0.4, 0.2], 0.5, 0.1);
+        if (b.beam) for (let i = 0; i < 6; i++) this.fx.glyph({ x: wall.point.x, y: wall.point.y, z: wall.point.z, vx: wall.normal.x * rand(0.5, 2) + rand(-1, 1), vy: rand(-0.3, 1.4), vz: wall.normal.z * rand(0.5, 2) + rand(-1, 1), drag: 3, life: 0.5 });
       } else {
         o.addScaledVector(b.dir, step);
-        this.fx.glow.emit({ x: o.x, y: o.y, z: o.z, life: 0.07, s0: 0.42, s1: 0.15, a: 0.8, r: 4, g: 0.25, b: 0.15 });
+        if (b.beam) this.beamTrail(b, dt, step);
+        else this.fx.glow.emit({ x: o.x, y: o.y, z: o.z, life: 0.07, s0: 0.42, s1: 0.15, a: 0.8, r: 4, g: 0.25, b: 0.15 });
         if (b.life > 0) return true;
       }
       this.scene.remove(b.mesh);
@@ -272,9 +328,24 @@ export class Game {
     });
   }
 
+  /** Glitching filament and a wake of code behind a Phase Drone's decryption beam. */
+  beamTrail(b, dt, step) {
+    const o = b.mesh.position;
+    const jitter = () => new THREE.Vector3(rand(-0.09, 0.09), rand(-0.09, 0.09), rand(-0.09, 0.09));
+    const tail = o.clone().addScaledVector(b.dir, -Math.max(0.7, step * 1.4)).add(jitter());
+    this.fx.tracer(tail, o.clone().add(jitter()), Math.random() < 0.5 ? 0x30e0ff : 0x9a48ff, 0.016, 0.14);
+    b.mesh.scale.x = b.mesh.scale.y = rand(0.65, 1.45);
+    this.fx.glow.emit({ x: o.x, y: o.y, z: o.z, life: 0.07, s0: 0.45, s1: 0.15, a: 0.75, r: 0.4, g: 1.6, b: 4 });
+    b.codeT -= dt;
+    if (b.codeT <= 0) {
+      b.codeT = 0.028;
+      this.fx.glyph({ x: tail.x + rand(-0.12, 0.12), y: tail.y + rand(-0.12, 0.12), z: tail.z + rand(-0.12, 0.12), vy: rand(-0.5, 0.2), life: rand(0.25, 0.5), s0: rand(0.12, 0.2), s1: 0.07 });
+    }
+  }
+
   hurtPlayer(amount, from) {
     const p = this.player;
-    if (!p.alive || this.phase === 'victory') return;
+    if (!p.alive || this.phase === 'victory' || this.phase === 'cracked') return;
     this.hud.hurt(from);
     this.audio.play('hurt');
     this.rumble(0.7, 0.4, 180);
@@ -289,16 +360,75 @@ export class Game {
     const mesh = new THREE.Mesh(this.pickupGeo, this.pickupMat);
     mesh.position.set(pos.x, 0.5, pos.z);
     this.scene.add(mesh);
-    this.pickups.push({ mesh, life: 30 });
+    this.pickups.push({ type: 'ammo', mesh, life: 30 });
+  }
+
+  /** A walkable, visible point in front of the player. */
+  spotAhead(distance) {
+    const p = this.player, eye = p.eyePos();
+    for (let d = distance; d >= 2.5; d -= 0.75) {
+      for (const turn of [0, 0.35, -0.35, 0.8, -0.8, 1.6, -1.6, Math.PI]) {
+        const x = p.pos.x - Math.sin(p.yaw + turn) * d, z = p.pos.z - Math.cos(p.yaw + turn) * d;
+        if (Math.abs(x) < 47 && Math.abs(z) < 47 && this.nav.isFree(x, z) && this.world.collision.visible(eye, new THREE.Vector3(x, 0.9, z))) return new THREE.Vector3(x, 0, z);
+      }
+    }
+    return this.nav.cellCenter(this.nav.nearestFree(this.nav.cell(p.pos.x), this.nav.cell(p.pos.z - 3)));
+  }
+
+  dropQubit(pos, life = 25) {
+    const q = createQubit(this.M.glowTex);
+    q.root.position.set(pos.x, 0, pos.z);
+    this.world.collision.resolve(q.root.position, 0.5);
+    q.root.position.y = this.world.collision.floorAt(q.root.position.x, q.root.position.z, pos.y, 0.3);
+    animateQubit(q, 0, 0.85);
+    this.scene.add(q.root);
+    const k = { type: 'qubit', mesh: q.root, q, life };
+    this.pickups.push(k);
+    this.fx.glitch(q.root.position.clone().setY(q.root.position.y + 0.9), 0.6, 10);
+    return k;
+  }
+
+  setOvercharge(on = true) {
+    const p = this.player;
+    p.overT = on ? OVERCHARGE.time : 0;
+    if (!on) return;
+    this.audio.play('overcharge');
+    this.rumble(0.5, 0.8, 260);
+    this.hud.popup('×1.6', 'QUANTUM OVERCHARGE', 'quantum');
+  }
+
+  removePickups(match) {
+    this.pickups = this.pickups.filter((k) => {
+      if (!match(k)) return true;
+      this.scene.remove(k.mesh);
+      return false;
+    });
   }
 
   updatePickups(dt) {
     const p = this.player;
+    let lit = null;
     this.pickups = this.pickups.filter((k) => {
       k.life -= dt;
+      const reach = Math.hypot(k.mesh.position.x - p.pos.x, k.mesh.position.z - p.pos.z);
+      if (k.type === 'qubit') {
+        // only the player can absorb a qubit
+        animateQubit(k.q, this.time + k.mesh.position.x, 0.85);
+        k.mesh.visible = k.life > 5 || Math.sin(k.life * 18) > -0.4;
+        if (Math.random() < dt * 7) this.fx.glyph({ x: k.mesh.position.x + rand(-0.4, 0.4), y: k.mesh.position.y + rand(0.2, 0.9), z: k.mesh.position.z + rand(-0.4, 0.4), vy: rand(0.4, 0.9), life: 0.8, s0: 0.11, s1: 0.06 });
+        if (reach < 1.4 && p.alive) {
+          this.fx.glitch(k.mesh.position.clone().setY(k.mesh.position.y + 0.8), 0.7, 16);
+          this.setOvercharge(true);
+        } else if (k.life > 0) {
+          if (!lit || reach < lit.reach) lit = { k, reach };
+          return true;
+        }
+        this.scene.remove(k.mesh);
+        return false;
+      }
       k.mesh.rotation.y += dt * 2;
       k.mesh.position.y = 0.5 + Math.sin(this.time * 3 + k.life) * 0.1;
-      const near = Math.hypot(k.mesh.position.x - p.pos.x, k.mesh.position.z - p.pos.z) < 1.3 && p.alive && p.reserve < 270;
+      const near = reach < 1.3 && p.alive && p.reserve < 270;
       if (near) {
         p.reserve = Math.min(270, p.reserve + 60);
         this.audio.play('pickup');
@@ -307,21 +437,50 @@ export class Game {
       if (near || k.life <= 0) { this.scene.remove(k.mesh); return false; }
       return true;
     });
+    // one shared light follows the nearest qubit; adding lights mid-game would recompile shaders
+    this.qubitLight.intensity = lit ? 14 + Math.sin(this.time * 9) * 3 : 0;
+    if (lit) this.qubitLight.position.copy(lit.k.mesh.position).setY(lit.k.mesh.position.y + 1.1);
+  }
+
+  pushDecryption(amount) { this.decrypt = Math.max(0, this.decrypt - amount); }
+
+  updateDecryption(dt) {
+    const [base, each] = this.phase === 'wave' ? DECRYPT.wave : this.phase === 'core' ? DECRYPT.core : [DECRYPT.intermission, 0];
+    this.decrypt = Math.min(100, this.decrypt + (base + each * Math.min(9, this.enemies.length)) * dt);
+    // warnings re-arm once the meter has been pushed well back down
+    while (this.warned > 0 && this.decrypt < DECRYPT.warnings[this.warned - 1][0] - 10) this.warned--;
+    const next = DECRYPT.warnings[this.warned];
+    if (next && this.decrypt >= next[0] && this.decrypt < 100) {
+      this.warned++;
+      this.hud.toast(next[1], next[2], true);
+      this.audio.play('alarm');
+    }
+    if (this.decrypt >= 100) {
+      this.phase = 'cracked';
+      this.endT = 2.4;
+      this.hud.banner('BITCOIN CRACKED', 'Quantum decryption complete');
+      this.hud.objective('DECRYPTION COMPLETE');
+      this.core.shieldFlash = 1;
+      this.fx.glitch(this.core.aimPoint, 5, 140);
+      this.audio.play('lose'); this.audio.play('glitch', null, 1.2);
+    }
   }
 
   updateWaves(dt) {
     const living = this.enemies.length;
     if (this.phase === 'intermission') {
       this.timer -= dt;
-      this.hud.objective(this.wave === 0 ? `First contact in ${Math.ceil(this.timer)}…` : `Regroup. Next wave in ${Math.ceil(this.timer)}…`);
+      this.hud.objective(`STOP THE QUANTUM DECRYPTION — ${this.wave === 0 ? 'first contact' : 'next wave'} in ${Math.ceil(this.timer)}…`);
       if (this.timer <= 0) this.startWave(this.wave + 1);
     } else if (this.phase === 'wave') {
       const w = WAVES[this.wave - 1];
       this.spawnT -= dt;
       if (this.queue.length && living < w.alive && this.spawnT <= 0) { this.spawnT = rand(0.6, 1.5); this.spawnEnemy(this.queue.shift()); }
-      this.hud.objective(`Destroy the Singularity machines — ${this.queue.length + living} remaining`);
+      const left = this.queue.length + living;
+      this.hud.objective(`STOP THE QUANTUM DECRYPTION — ${left} ${left === 1 ? 'machine' : 'machines'} remaining`);
       if (!this.queue.length && !living) {
         this.score += 500 * this.wave;
+        this.pushDecryption(DECRYPT.waveClear);
         this.hud.popup(500 * this.wave, 'WAVE BONUS');
         this.player.reserve = Math.max(this.player.reserve, 180);
         this.player.hp = this.player.maxHp;
@@ -329,7 +488,7 @@ export class Game {
         if (this.wave >= WAVES.length) this.startCorePhase();
         else {
           this.phase = 'intermission'; this.timer = 7;
-          this.hud.banner('WAVE CLEARED', 'Ammo and health restored');
+          this.hud.banner('WAVE CLEARED', 'Decryption set back — ammo and health restored');
         }
       }
     } else if (this.phase === 'core') {
@@ -337,7 +496,7 @@ export class Game {
       if (this.spawnT <= 0 && living < 8) {
         this.spawnT = 3.2;
         this.reinforce = (this.reinforce || 0) + 1;
-        this.spawnEnemy(this.reinforce % 8 === 0 ? 'sentinel' : 'grunt');
+        this.spawnEnemy(this.reinforce % 8 === 0 ? 'sentinel' : this.reinforce % 3 === 0 ? 'phase' : 'grunt');
       }
     }
   }
@@ -349,7 +508,8 @@ export class Game {
     else p.sinceHit += dt;
     p.applyCamera(this.camera, this.time, dt);
     this.viewmodel.update(dt, p, p.alive ? cmd : null, this.time);
-    if (this.phase === 'victory' || this.phase === 'defeat') {
+    if (this.phase !== 'victory' && this.phase !== 'defeat' && this.phase !== 'cracked') this.updateDecryption(dt);
+    if (this.phase === 'victory' || this.phase === 'defeat' || this.phase === 'cracked') {
       this.endT -= dt;
       if (this.phase === 'victory' && Math.random() < dt * 7) {
         const at = this.core.aimPoint.clone().add(new THREE.Vector3(rand(-4, 4), rand(-3, 4), rand(-4, 4)));
@@ -362,6 +522,7 @@ export class Game {
     for (const e of this.enemies) e.update(this, dt, this.time);
     this.enemies = this.enemies.filter((e) => e.alive);
     this.corpses = this.corpses.filter((c) => c.update(this, dt));
+    this.ghosts = this.ghosts.filter((g) => g.update(dt, this.time));
     this.updateBolts(dt);
     this.updatePickups(dt);
     this.muzzleT = Math.max(0, (this.muzzleT || 0) - dt);

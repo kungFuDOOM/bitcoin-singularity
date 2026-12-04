@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Actor } from './actor.js';
 import { clamp, damp, lerp, rand } from '../core/utils.js';
+import { OVERCHARGE } from './quantum.js';
 
 const MAG = 30;
 export const FIRE_INTERVAL = 0.098;
@@ -38,9 +39,11 @@ export class Player extends Actor {
     this.grounded = true; this.dip = 0; this.dipView = 0; this.sprintFov = 0; this.deadT = 0;
     this.god = this.god || false;
     this.dryT = 0;
+    this.overT = 0;
   }
 
   get reloading() { return this.reloadT > 0; }
+  get overcharged() { return this.overT > 0; }
   get reloadProgress() { return this.reloadT > 0 ? clamp(1 - this.reloadT / RELOAD[this.reloadKind].time, 0, 1) : 0; }
   /** Where the gun actually points, including recoil. */
   get aimYaw() { return this.yaw + this.recY; }
@@ -154,6 +157,10 @@ export class Player extends Actor {
     this.sinceHit += dt;
     if (this.sinceHit > 4.5 && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + 24 * dt);
 
+    if (this.overT > 0) {
+      this.overT = Math.max(0, this.overT - dt);
+      if (this.overT === 0) game.audio.play('overend');
+    }
     this.weapon(game, cmd, dt);
 
     this.spread = damp(this.spread, this.moveAmount * 0.55 + (this.grounded ? 0 : 0.8) + (this.crouching ? -0.12 : 0) + (sliding ? 0.3 : 0), 8, dt);
@@ -224,7 +231,7 @@ export class Player extends Actor {
 
   shoot(game) {
     this.ammo--;
-    this.fireT = FIRE_INTERVAL;
+    this.fireT = FIRE_INTERVAL * (this.overcharged ? OVERCHARGE.interval : 1);
     this.sinceShot = 0;
     this.burstShots++;
     const origin = this.eyePos(), dir = this.forward();
@@ -234,7 +241,7 @@ export class Player extends Actor {
     dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
     game.playerShot(origin, dir);
 
-    const k = lerp(1, 0.62, this.ads) * (this.crouching ? 0.8 : 1);
+    const k = lerp(1, 0.62, this.ads) * (this.crouching ? 0.8 : 1) * (this.overcharged ? OVERCHARGE.recoil : 1);
     const climb = this.burstShots === 1 ? 0.013 : this.burstShots < 4 ? 0.01 : 0.0135;
     this.kickP = Math.min(0.17, this.kickP + climb * k);
     this.kickY = clamp(this.kickY + (rand(-0.0065, 0.0065) + 0.001) * k, -0.05, 0.05);

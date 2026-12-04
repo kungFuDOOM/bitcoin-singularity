@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import { Builder, rbox, cyl, torus, limb } from '../render/builder.js';
 import { damp, rand, TAU } from '../core/utils.js';
+import { QuantumHalo } from './coreQuantum.js';
 
 const MAX_HP = 4200;
+// normal, cyan slip, violet slip
+const SLIP_LIGHT = [0xff1a0c, 0x22c8ff, 0x9a30ff];
+const SLIP_CAGE = [[2.2, 0.06, 0.03], [0.1, 1.7, 2.4], [1.3, 0.15, 2.6]];
+const SLIP_ORB = [0xe00c04, 0x0a6ce0, 0x7a10d8];
 
 /** The Singularity Core objective at the centre of the map. */
 export class SingularityCore {
@@ -77,6 +82,7 @@ export class SingularityCore {
     this.light = new THREE.PointLight(0xff1a0c, 90, 30, 1.6);
     this.light.position.set(0, 5.2, 0);
     scene.add(this.orb, this.cage, ...this.rings, this.beam, this.shield, this.light);
+    this.quantum = new QuantumHalo(scene, this.aimPoint, M.glowTex);
     this.reset();
   }
 
@@ -87,11 +93,11 @@ export class SingularityCore {
     this.hp = this.maxHp;
     this.shielded = true;
     this.hitFlash = 0; this.shieldFlash = 0; this.shieldPower = 1;
-    for (const o of [this.orb, this.cage, this.beam, this.shield, ...this.rings]) o.visible = true;
+    for (const o of [this.orb, this.cage, this.beam, this.shield, this.quantum, ...this.rings]) o.visible = true;
   }
 
   destroy() {
-    for (const o of [this.orb, this.cage, this.beam, this.shield, ...this.rings]) o.visible = false;
+    for (const o of [this.orb, this.cage, this.beam, this.shield, this.quantum, ...this.rings]) o.visible = false;
   }
 
   update(dt, t, fx) {
@@ -113,6 +119,13 @@ export class SingularityCore {
     this.rings.forEach((r, i) => r.rotation.set(t * (0.5 + i * 0.23) + i, t * (0.31 - i * 0.2), i * 1.1));
     this.beamMat.opacity = 0.3 + pulse * 0.25;
     this.light.intensity = 60 + pulse * 70;
+    // interference: the red stutters into cyan and violet for an instant
+    const beat = Math.sin(t * 7.3) * Math.sin(t * 2.9) + Math.sin(t * 19.1) * 0.25;
+    const slip = beat > 0.72 ? 1 : beat < -0.82 ? 2 : 0;
+    this.light.color.setHex(SLIP_LIGHT[slip]);
+    this.cage.material.color.setRGB(...SLIP_CAGE[slip]);
+    this.orbMat.emissive.setHex(SLIP_ORB[slip]);
+    this.quantum.update(dt, t, fx, { shielded: this.shielded, hurt: 1 - this.hp / this.maxHp });
     if (!this.shielded && Math.random() < dt * (2 + urgency * 4)) {
       const a = rand(TAU);
       fx.sparks({ x: Math.cos(a) * 1.4, y: 4.7 + rand(-1, 1), z: Math.sin(a) * 1.4 }, { x: Math.cos(a), y: 0.4, z: Math.sin(a) }, [4, 0.7, 0.3], 7, 6, 0.1);

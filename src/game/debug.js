@@ -15,6 +15,12 @@ export function setupDebug(game, { deploy, params, input, tick }) {
     get kills() { return game.kills; },
     get score() { return game.score; },
     get corpses() { return game.corpses; },
+    get ghosts() { return game.ghosts; },
+    get pickups() { return game.pickups; },
+    get decryption() { return game.decrypt; },
+    setDecryption(pct) { game.decrypt = Math.max(0, Math.min(100, +pct)); },
+    /** Toggles Quantum Overcharge. */
+    overcharge(on = true) { game.setOvercharge(!!on); return game.player.overT; },
     input: {
       /** The command built on the last simulated frame. */
       get state() { return input.state; },
@@ -37,6 +43,11 @@ export function setupDebug(game, { deploy, params, input, tick }) {
 
   const place = (actor, x, z, yaw) => { actor.pos.set(x, 0, z); actor.vel.set(0, 0, 0); if (yaw !== undefined) actor.yaw = yaw; };
 
+  // fills particle systems without moving the fight along, since headless renderers manage few frames
+  const warm = (n) => {
+    for (let i = 0; i < n; i++) { game.core.update(0.05, i * 0.05, game.fx); game.fx.update(0.05, game.player.pos); }
+  };
+
   const stage = (shot) => {
     const p = game.player;
     game.player.god = true;
@@ -54,9 +65,51 @@ export function setupDebug(game, { deploy, params, input, tick }) {
       game.queue.splice(0, 5);
     } else if (shot === 'core') {
       game.skipToWave(6);
-      place(p, 1, 21);
-      p.yaw = 0.05; p.pitch = 0.13;
-      game.teammates.forEach((t, i) => place(t, [-3.2, 3.8, 4.5][i], [15, 13.5, 20][i], Math.PI));
+      place(p, 0.8, 17.5);
+      p.yaw = 0.045; p.pitch = 0.17;
+      game.teammates.forEach((t, i) => place(t, [-3.4, 3.8, 4.5][i], [13.6, 10.5, 16.5][i], Math.PI));
+      // already well into the fight: shield gone and the glyph storm in full flow
+      game.core.shieldPower = 0;
+      game.decrypt = 58;
+      warm(24);
+    } else if (shot === 'quantum') {
+      game.skipToWave(3);
+      game.queue = [];
+      game.decrypt = 37;
+      game.removePickups(() => true);
+      place(p, 1.2, 17.5);
+      warm(24);
+      p.yaw = 0.03; p.pitch = 0.075;
+      game.teammates.forEach((t, i) => place(t, [-5.4, 6.4, 5][i], [10.5, 11.2, 19][i], Math.PI));
+      // a drone caught mid-jump: the ghost stays where it left, the body has just landed
+      const drone = game.spawnEnemy('phase', new THREE.Vector3(-0.75, 0, 11));
+      drone.spawnT = 0; drone.target = p; drone.yaw = 0.35; drone.sync(0);
+      const ghost = drone.phaseJump(game, new THREE.Vector3(-2.9, 0, 12.1));
+      ghost.hold = true; ghost.life = ghost.max * 0.9;
+      drone.yaw = 0.12; drone.arrive = 0;
+      const qubit = game.dropQubit(new THREE.Vector3(1.15, 0, 12.9), 9999);
+      qubit.life = 9999;
+      let t = 0;
+      drone.update = (g, dt, time) => {
+        // hold the pose while its glitch trail and decryption beam keep playing
+        t += dt;
+        drone.sync(time);
+        const c = drone.center();
+        for (let i = 0; i < 3; i++) {
+          const u = Math.random();
+          g.fx.glyph({ x: ghost.base.x + (c.x - ghost.base.x) * u + (Math.random() - 0.5) * 0.4, y: 0.7 + Math.random() * 1.3, z: ghost.base.z + (c.z - ghost.base.z) * u, life: 0.5, s0: 0.15, s1: 0.1 });
+        }
+        const muzzle = drone.model.root.localToWorld(drone.model.muzzle.clone());
+        const end = new THREE.Vector3(-2.3, 0.3, 15.6);
+        for (let i = 1; i < 9; i++) {
+          const at = muzzle.clone().lerp(end, (i - Math.random()) / 11);
+          g.fx.glyph({ x: at.x, y: at.y + (Math.random() - 0.5) * 0.22, z: at.z, life: 0.16, s0: 0.12, s1: 0.1 });
+        }
+        g.fx.tracer(muzzle, muzzle.clone().lerp(end, 0.8), 0x38dcff, 0.011, 0.1);
+        g.fx.tracer(muzzle.clone().add(new THREE.Vector3(0, 0.05, 0)), muzzle.clone().lerp(end, 0.55), 0x9a48ff, 0.022, 0.06);
+      };
+      game.setOvercharge(true);
+      for (let i = 0; i < 10; i++) tick(0.05);
     } else if (shot === 'squad') {
       game.phase = 'intermission'; game.timer = 9999;
       place(p, 0, 37); p.yaw = 0; p.pitch = -0.1;

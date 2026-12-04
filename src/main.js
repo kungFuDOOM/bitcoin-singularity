@@ -11,6 +11,7 @@ import { Input, idleCommand } from './core/input.js';
 import { TouchControls } from './core/touch.js';
 import { Gamepads, PAD } from './core/gamepad.js';
 import { settings } from './core/settings.js';
+import { clamp } from './core/utils.js';
 import { applyScheme, notice } from './ui/prompts.js';
 import { Audio } from './core/audio.js';
 import { HUD } from './ui/hud.js';
@@ -117,8 +118,12 @@ async function boot() {
     if (input.locked) document.exitPointerLock();
     if (won) audio.play('win');
     $('end').classList.toggle('lost', !won);
-    $('end-title').textContent = won ? 'SINGULARITY DESTROYED' : 'YOU GOT REKT';
-    $('end-sub').textContent = won ? 'The ledger is safe. Humanity keeps its keys.' : 'The machines overran your position.';
+    const cracked = game.phase === 'cracked';
+    $('end-title').textContent = won ? 'DECRYPTION STOPPED\u00a0— BITCOIN IS SAFE' : cracked ? 'BITCOIN CRACKED' : 'YOU GOT REKT';
+    $('end-sub').textContent = won ? 'The quantum core is scrap. Humanity keeps its keys.'
+      : cracked ? 'The Singularity finished decrypting. Drop machines faster to hold it back.'
+        : 'The machines overran your position, and the decryption rolls on.';
+    $('end-decrypt').textContent = `${Math.floor(game.decrypt)}%`;
     $('end-kills').textContent = game.kills;
     $('end-heads').textContent = game.headshots;
     $('end-score').textContent = game.score.toLocaleString('en-US');
@@ -197,6 +202,7 @@ async function boot() {
         for (const t of game.teammates) t.model.root.position.copy(t.pos);
       }
       world.update(time, camera);
+      world.quantum.setRecovered(game.decrypt);
       game.core.update(dt, time, fx);
       fx.update(dt, camera.position);
       const p = game.player;
@@ -212,7 +218,7 @@ async function boot() {
   const frame = (stamp) => {
     clock.update(stamp);
     const raw = clock.getDelta();
-    tick(Math.min(raw, 0.05), !params.has('shot') && raw < 0.5 ? raw : 0);
+    tick(clamp(raw, 0, 0.05), !params.has('shot') && raw < 0.5 ? raw : 0);
     // the title art covers the canvas, so skip most of that rendering cost
     const state = game.state;
     if (state !== 'title' || !drawn) { pipeline.render(time, state === 'playing' || state === 'paused'); drawn = true; }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { coinBackTexture } from '../render/textures.js';
+import { phaseFaceTextures } from '../render/quantumTextures.js';
 
 /** Shared character materials; call once after assets are loaded. */
 export function makeCharacterMaterials(assets, mats, metalEnv) {
@@ -11,6 +12,9 @@ export function makeCharacterMaterials(assets, mats, metalEnv) {
     emissive: 0xffffff, emissiveMap: assets.robotGlow, emissiveIntensity: 3.2, side: THREE.DoubleSide,
   });
   const metal = mats.textures.metal;
+  const pf = phaseFaceTextures(assets.robotFace, assets.robotGlow);
+  const phaseFace = robotFace.clone();
+  phaseFace.setValues({ map: pf.map, emissiveMap: pf.glow, emissiveIntensity: 3.4 });
   return {
     gold: std({ color: 0xf0a81e, metalness: 0.72, roughness: 0.33, emissive: 0x3a1f00 }),
     orange: std({ color: 0xee8c12, metalness: 0.2, roughness: 0.5, emissive: 0x351600 }),
@@ -35,5 +39,9 @@ export function makeCharacterMaterials(assets, mats, metalEnv) {
     redGlow: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 0.04, 0.015), vertexColors: true }),
     robotRed: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.35, 0.004, 0.002), vertexColors: true }),
     robotFace,
+    phaseFace,
+    phaseArmor: std({ color: 0x6d5aa8, metalness: 0.88, roughness: 0.25, bumpMap: metal.bumpMap, bumpScale: 0.3, emissive: 0x140a30, envMap: metalEnv, envMapIntensity: 1.7 }),
+    phaseGlow: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.08, 1.7, 2.3), vertexColors: true }),
+    violetGlow: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 0.22, 2.5), vertexColors: true }),
   };
 }
