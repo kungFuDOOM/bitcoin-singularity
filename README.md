@@ -88,11 +88,13 @@ stats for **Solo** and **Co-op** (games, kills, waves cleared, best wave).
 - **Sign in with Phantom** only signs a login message: no transaction, no payment. It works with
   the browser extension, inside Phantom's browser, and from iPhone Safari or Android Chrome
   through the Phantom app. The iPhone home-screen app can't do it.
-- There is no server: signing in proves the wallet to your own device only, names aren't unique,
-  and stats live in this browser (separately per wallet, and for guests). The wallet badge in the
-  online lobby is cosmetic and unverified.
-- An optional Supabase backend (unique names, account stats) is off unless two build variables
-  are set. Setup and details: [`docs/phantom-signin.md`](docs/phantom-signin.md).
+- The production build has a Supabase backend on (shared project `ksvfgxodbwfntqnahukn`, `bvs_*`
+  tables only): signed-in players get a unique name and account stats. Guests stay on their device.
+  The wallet badge in the online lobby is cosmetic and unverified. Dev builds have no backend.
+- The migration and its hardening file are applied. One manual step remains: add
+  `https://playbvs.xyz` and `https://playbvs.xyz/**` under
+  [Auth > URL Configuration > Redirect URLs](https://supabase.com/dashboard/project/ksvfgxodbwfntqnahukn/auth/url-configuration),
+  keeping existing entries and the Site URL. Details: [`docs/phantom-signin.md`](docs/phantom-signin.md).
 
 ```sh
 node tools/test_username.mjs   # name rules, word lists, sign-in crypto

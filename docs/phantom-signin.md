@@ -5,7 +5,9 @@ message, with the statement:
 
 > Sign in to Bitcoin vs The Singularity. This only proves you own this wallet. It does not move funds or cost anything.
 
-The game ships **without a backend**. Everything below "Turning the backend on" is optional and off by default.
+The backend is **on in the production build**: `.env.production` points it at the shared Supabase project
+`ksvfgxodbwfntqnahukn`, where this game uses only `bvs_*` tables and functions. Builds without the two variables
+(such as `npm run dev`) have no backend.
 
 ## Files
 
@@ -18,8 +20,8 @@ The game ships **without a backend**. Everything below "Turning the backend on" 
 | `src/profile/phantom.js` | Injected wallet, the Sign in with Solana message, local ed25519 check. |
 | `src/profile/phantomLink.js`, `phantomReturn.js`, `nacl.js`, `base58.js` | Phone sign-in through Phantom's deeplinks. |
 | `src/profile/stats.js` | Solo and co-op stats. |
-| `src/profile/config.js`, `backend.js` | The optional Supabase side. |
-| `supabase/migrations/20261204_bvs_profiles.sql` | Optional database (**not applied by the repo**). |
+| `src/profile/config.js`, `backend.js` | The Supabase side. |
+| `supabase/migrations/20261204_bvs_profiles.sql`, `20261204_bvs_profiles_hardening.sql` | The database (both applied). |
 
 ## The flows
 
@@ -39,36 +41,28 @@ later and `Chain ID: solana:mainnet` (Supabase accepts only `solana:(main|dev|te
 The return must land in the same browser that started. If Phantom returns somewhere else, the player is told to try again.
 
 **iPhone home-screen app:** Phantom's redirect opens Safari, which has separate storage. PokeJam bridges that with a server
-relay; BVS has no backend for it, so the screen says "Open playbvs.xyz in Safari to sign in with Phantom". A sign-in done in
-Safari does not carry over to the home-screen app. (This stays so with the backend on: there is no relay here.)
+relay; BVS has none, so the screen says "Open playbvs.xyz in Safari to sign in with Phantom". A sign-in done in
+Safari does not carry over to the home-screen app. (This is so with the backend on too.)
 
 ## What "signed in" means without the backend
 
-The signature is checked in the player's own browser with WebCrypto Ed25519 and `{address, signedAt, verified}` is saved in
+In a build without the two variables, the signature is checked in the player's own browser with WebCrypto Ed25519 and `{address, signedAt, verified}` is saved in
 `localStorage` (`bvs.profile.wallet`). Where a browser has no Ed25519, it is saved as `unverified`. A wrong signature is
 refused. This proves ownership **to this device only**. Anyone can edit their own storage, and in co-op the wallet badge is
 the other player's unproven claim (only a yes/no flag is sent, never the address). Never give anything of value for it.
 
 Names are unique only with the backend. Without it, two players can pick the same name.
 
-## Turning the backend on (owner)
+## The backend
 
-Nothing here has been done. Until all of it is, leave the variables unset.
-
-1. **Apply the migration:** run `supabase/migrations/20261204_bvs_profiles.sql` in the project's SQL editor. It only adds
-   `bvs_*` tables and functions and is safe to run again.
-2. **Supabase → Authentication → Sign In / Providers → Web3 Wallet:** enable **Solana**.
-3. **Authentication → URL Configuration:** add `https://playbvs.xyz` and `https://playbvs.xyz/**` to the redirect URL allow
-   list (and set it as the Site URL if the project is only for this game; don't change the Site URL of a shared project). Add
-   `https://www.playbvs.xyz/**` if that host serves the game, and `http://localhost:5199/**` for local testing.
-4. **Set the two build variables** where the site is built: `VITE_BVS_SUPABASE_URL` (the project URL) and
-   `VITE_BVS_SUPABASE_ANON_KEY` (the public anon / publishable key, **never** the service-role key). For GitHub Actions, add
-   them as repository variables and pass them in the build step's `env:`. For a local build:
-   `VITE_BVS_SUPABASE_URL=… VITE_BVS_SUPABASE_ANON_KEY=… npm run build`.
-5. Rebuild, deploy, and sign in once on desktop and once on a phone.
-
-Without both variables the game uses device-only profiles and stats, and supabase-js is not built into it at all.
-With them, it is a separate file fetched only when a signed-in player needs it (or someone signs in).
+- **Applied:** both migration files above. They are run by hand, not by the build.
+- **One manual step remains:** in
+  [Auth > URL Configuration](https://supabase.com/dashboard/project/ksvfgxodbwfntqnahukn/auth/url-configuration),
+  add `https://playbvs.xyz` and `https://playbvs.xyz/**` to **Redirect URLs**. The project is shared: don't remove
+  existing entries or change the Site URL.
+- **Build variables:** `VITE_BVS_SUPABASE_URL` and `VITE_BVS_SUPABASE_ANON_KEY`, committed in `.env.production`.
+  These are public client values; **never** put the service-role key there. supabase-js is a separate file, fetched
+  only when a signed-in player needs it (or someone signs in).
 
 With the backend on:
 
@@ -76,7 +70,7 @@ With the backend on:
   phone deeplinks. Supabase verifies the signature.
 - A signed-in player's name is claimed with the `bvs_set_name` RPC: unique ignoring case, same filter, first pick free, then
   one change per 30 days (changing only capitals is free). Guests keep device-only names.
-- Players who signed in before the backend was turned on must sign out and in again to use it.
+- Players who signed in on a build without the backend must sign out and in again to use it.
 - Co-op names still come from each browser over peer-to-peer, so a modified client can show any name the filter allows,
   including someone else's claimed one.
 
@@ -107,4 +101,4 @@ caps only stop nonsense. Trustworthy stats or leaderboards would need a server t
 the signature check. After editing the lists run `node tools/gen_name_filter_sql.mjs` (and re-apply the migration).
 Word lists: obscenity (MIT), derived from cuss (MIT), via PokeJam.
 
-Still untested: a real Phantom app or extension, and a real Supabase project.
+Still untested: signing in with a real Phantom app or extension against the live project.

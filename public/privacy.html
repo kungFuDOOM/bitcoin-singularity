@@ -15,6 +15,8 @@
     h1 { margin: 20px 0 4px; font-size: 32px; line-height: 1.2; }
     h2 { margin: 28px 0 6px; font-size: 20px; }
     p { margin: 0 0 12px; }
+    ul { margin: 0 0 12px; padding-left: 22px; }
+    li { margin-bottom: 4px; }
     a:hover { color: #ffc14a; }
     nav a { display: inline-block; padding: 8px 0; margin-right: 22px; }
     .meta { font-size: 14px; opacity: .7; }
@@ -33,16 +35,54 @@
     <p>This page explains what happens to your information when you play Bitcoin vs The Singularity.</p>
 
     <h2>The short version</h2>
-    <p>The game has no accounts, no sign-in, no leaderboard, no analytics, no ads and no tracking pixels.</p>
+    <p>You don't need an account to play. Signing in with the Phantom wallet is optional. The game has no ads and no analytics, and kungFuDOOM does not sell personal data.</p>
 
-    <h2>What is stored</h2>
-    <p>The only thing the game saves in your browser is your look sensitivity setting, in local storage under the key <code>bvs-sensitivity</code>. It stays on your device. You can remove it at any time by clearing this site's data in your browser.</p>
+    <h2>Playing as a guest</h2>
+    <p>No account is needed. Your game settings, your name and your Solo and Co-op stats stay on your device, in your browser's local storage. These are the keys the game uses:</p>
+    <ul>
+      <li><code>bvs-sensitivity</code>: your look sensitivity setting.</li>
+      <li><code>bvs.profile.name</code>: the name you chose.</li>
+      <li><code>bvs.profile.guest</code>: the random guest name made for you (such as PLAYER plus four characters).</li>
+      <li><code>bvs.profile.stats</code>: your Solo and Co-op games played, kills, waves cleared and best wave, kept separately for guest play and for each wallet used in this browser.</li>
+      <li><code>bvs.net.cid</code>: a random ID for this browser, made when you join an online game, so that a host's kick lasts. The host receives only a scrambled (hashed) form that differs from room to room.</li>
+      <li><code>bvs.profile.wallet</code>: if you sign in, your wallet's public address, when you signed in and how the sign-in was checked.</li>
+      <li><code>bvs.auth</code>: if you sign in, your sign-in session.</li>
+      <li><code>bvs.profile.outbox</code>: finished games of a signed-in player that are waiting to be sent (wallet address, mode, kills, waves cleared).</li>
+      <li><code>bvs.phantom.pending</code>: a temporary record used while signing in through the Phantom app on a phone (one-time encryption key, Phantom session token, and the login message and wallet address). It is valid for 10 minutes and is removed when the sign-in finishes, fails or is cancelled, or when the game next finds it expired.</li>
+    </ul>
+
+    <h2>Optional Sign in with Phantom</h2>
+    <p>If you choose to sign in, your wallet only signs a login message. There is no transaction and no payment, and the game never sees your private keys or seed phrase.</p>
+    <p>When you are signed in, we save this in our database:</p>
+    <ul>
+      <li>your wallet's public address;</li>
+      <li>the name you save to your account, with the dates it was created and changed;</li>
+      <li>your Solo and Co-op totals: games played, kills and waves cleared (best wave stays on your device), with the time they were last updated;</li>
+      <li>a record of when you last sent a game and how many you sent that day, to limit abuse.</li>
+    </ul>
+    <p><strong>Names are public.</strong> Your name is shown to other players in co-op lobbies and above your character, and the list of account names, each with a random account ID, can be read by anyone. Your stats can be read through the game only by you. Your wallet address is not part of the public list. As the operator, kungFuDOOM can access the stored data.</p>
+    <p>Supabase provides the database and sign-in service and processes this data, including the signed login message and technical data such as your IP address and browser details. See the <a href="https://supabase.com/privacy">Supabase Privacy Policy</a>. Your sign-in session is kept in your browser under <code>bvs.auth</code>.</p>
+
+    <h2>Co-op online play</h2>
+    <p>Online games connect players directly to each other (peer-to-peer, using WebRTC). The public <a href="https://peerjs.com">PeerJS</a> signaling server is used to set up the connection. Where needed, connection setup also uses a Google STUN server, and traffic may pass through PeerJS relay servers. These services can see technical data such as your IP address.</p>
+    <p>Players in the same room can see each other's IP addresses. The room code, your name, whether you are signed in (not your wallet address) and your actions in the match are shared with the other players. The game cannot control what other players do with this information.</p>
+    <p>The host's browser runs the match and could see or alter game data, so stats are not tamper-proof.</p>
+
+    <h2>Phantom</h2>
+    <p>Phantom, the wallet app, is a separate service with its own <a href="https://phantom.com/privacy">privacy policy</a>.</p>
 
     <h2>Hosting</h2>
     <p>The game is hosted on GitHub Pages at <a href="https://playbvs.xyz">playbvs.xyz</a>. As part of hosting the site, GitHub may log technical data such as your IP address. The <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub General Privacy Statement</a> describes how GitHub handles data.</p>
 
     <h2>No selling, ads or analytics</h2>
     <p>kungFuDOOM does not sell personal data. The game shows no ads and runs no analytics.</p>
+
+    <h2>Keeping and deleting your data</h2>
+    <p>Account data is kept until you ask for it to be deleted. To ask, open an issue at <a href="https://github.com/kungFuDOOM/bitcoin-singularity/issues">github.com/kungFuDOOM/bitcoin-singularity/issues</a> with your wallet's public address and your chosen name. Issues are public, so never post an email address or other private information. You may be asked to sign in again to show that the wallet is yours. Deletion is done by hand, so it is not instant.</p>
+    <p><strong>Sign out</strong> removes the remembered wallet (<code>bvs.profile.wallet</code>), any unfinished phone sign-in (<code>bvs.phantom.pending</code>) and your sign-in session (<code>bvs.auth</code>) from this browser. It does not remove your name, your stats on this device (including those filed under your wallet address), games still waiting to be sent, or anything saved in our database. To remove everything stored on your device, clear this site's data in your browser. That does not delete your account data.</p>
+
+    <h2>Children</h2>
+    <p>The game is not directed at children under 13.</p>
 
     <h2>Changes</h2>
     <p>If this policy changes, the new version will be posted on this page with a new date.</p>
