@@ -4,10 +4,25 @@ import { createCoin, animateCoin } from './coinModel.js';
 import { angleDamp, damp, rand, pick, raySphere } from '../core/utils.js';
 
 export const SQUAD = [
-  { name: 'SATOSHI', accent: 0xf7931a, tracer: 0xff9a2a, slot: [-2.7, 4.6] },
-  { name: 'HODL', accent: 0x2f8cff, tracer: 0x4aa8ff, slot: [3.1, 5.8] },
+  { name: 'SATOSHI', accent: 0xf7931a, tracer: 0xff9a2a, slot: [-2.8, -0.8] },
+  { name: 'HODL', accent: 0x2f8cff, tracer: 0x4aa8ff, slot: [4.4, -3.0] },
   { name: 'LASER EYES', accent: 0xd8261c, tracer: 0x55c8ff, slot: [3.0, -1.2], laserEyes: true },
 ];
+
+// the player's line of fire: a wedge ahead of the aim that teammates should not stand in
+const AIM_RANGE = 14, AIM_HALF = 1, AIM_SLOPE = 0.55; // metres, metres, tan(~29 degrees)
+
+/** If `point` is in the line of fire, the spot beside it on the flank; otherwise null. */
+export function flankOfAim(player, point, slotSide) {
+  const s = Math.sin(player.aimYaw), c = Math.cos(player.aimYaw);
+  const dx = point.x - player.pos.x, dz = point.z - player.pos.z;
+  const ahead = -s * dx - c * dz, side = c * dx - s * dz;
+  const half = AIM_HALF + ahead * AIM_SLOPE;
+  if (ahead <= 0 || ahead > AIM_RANGE || Math.abs(side) >= half) return null;
+  // leave by the nearer edge; near the middle, head for the formation side
+  const shift = Math.sign(Math.abs(side) > 0.5 ? side : slotSide) * (half + 0.6) - side;
+  return new THREE.Vector3(point.x + c * shift, 0, point.z - s * shift);
+}
 
 export class Teammate extends Actor {
   constructor(scene, M, def) {
@@ -105,12 +120,19 @@ export class Teammate extends Actor {
     if (moving) this.strafeGoal = null;
     else if (this.target) {
       if (!this.strafeGoal || Math.random() < dt * 0.6) {
-        const g = this.pos.clone().add(new THREE.Vector3(rand(-1.5, 1.5), 0, rand(-1.5, 1.5)));
+        let g = this.pos.clone().add(new THREE.Vector3(rand(-1.5, 1.5), 0, rand(-1.5, 1.5)));
+        g = flankOfAim(p, g, sx) || g;
         this.strafeGoal = game.nav.isFree(g.x, g.z) ? g : null;
       }
     }
     const speed = Math.min(8.8, 2.6 + away * 0.9);
-    this.navigate(game, moving ? goal : this.strafeGoal, moving ? speed : 1.6, dt, 0.6);
+    // standing in the line of fire, or about to strafe into it, means stepping out to the flank
+    let aside = moving ? null : flankOfAim(p, this.pos, sx) || (this.strafeGoal && flankOfAim(p, this.strafeGoal, sx));
+    if (aside) {
+      if (!game.nav.isFree(aside.x, aside.z)) aside = goal;
+      this.strafeGoal = null;
+    }
+    this.navigate(game, moving ? goal : aside || this.strafeGoal, moving ? speed : aside ? 4.5 : 1.6, dt, 0.6);
     this.separate([game.player, ...game.teammates, ...game.enemies], dt);
     this.stuckT = away > 14 ? this.stuckT + dt : 0;
     if (away > 38 || this.stuckT > 7) this.revive(game, true);

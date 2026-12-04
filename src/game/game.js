@@ -187,6 +187,7 @@ export class Game {
     return e;
   }
 
+  /** The player's hitscan. Only the world, machines and the core stop it: it passes through teammates. */
   playerShot(origin, dir) {
     const wall = this.world.collision.raycast(origin, dir, 160);
     let t = wall?.t ?? 160, enemy = null, part = null, core = null;
