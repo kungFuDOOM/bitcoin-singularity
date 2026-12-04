@@ -5,6 +5,7 @@ import { Enemy } from '../entities/enemy.js';
 import { SingularityCore } from '../entities/core.js';
 import { Nav } from '../world/nav.js';
 import { SPAWNS } from '../world/world.js';
+import { AREAS, AREA_RADIUS, AreaMarker, CrateTag } from '../world/areas.js';
 import { rbox } from '../render/builder.js';
 import { OVERCHARGE, createQubit, animateQubit } from '../entities/quantum.js';
 import { CYAN, VIOLET } from '../render/quantumTextures.js';
@@ -19,6 +20,8 @@ export const WAVES = [
 ];
 const WAVE_NOTES = ['The Singularity is decrypting Bitcoin', 'Qubit relays are feeding the core', 'Phase Drones detected', 'Entangled swarm — Sentinels shimmering', 'Quantum decryption surging'];
 const NAMES = { grunt: 'Grunt', phase: 'Phase Drone', sentinel: 'Sentinel' };
+/** Seconds between waves: time to run to the next area and grab ammo. */
+export const BREAK = 18;
 
 /**
  * The core's progress at cracking Bitcoin, in percent. It climbs all match, faster
@@ -27,6 +30,7 @@ const NAMES = { grunt: 'Grunt', phase: 'Phase Drone', sentinel: 'Sentinel' };
 export const DECRYPT = {
   start: 12,
   intermission: 0.08,
+  breakScale: 7 / BREAK, // a break between waves adds as much in total as a 7 s one at the rate above
   wave: [0.19, 0.019], // base %/s, plus per living machine
   core: [0.22, 0.008],
   kill: { grunt: 0.3, phase: 0.5, sentinel: 1.5 },
@@ -60,6 +64,8 @@ export class Game {
     this.muzzleLight = new THREE.PointLight(0xffa850, 0, 14, 1.7);
     this.qubitLight = new THREE.PointLight(0x6a8cff, 0, 9, 1.7);
     scene.add(this.muzzleLight, this.qubitLight);
+    this.marker = new AreaMarker(scene);
+    this.crateTag = new CrateTag();
     this.state = 'title';
     this.reset();
   }
@@ -78,9 +84,17 @@ export class Game {
     this.wave = 0; this.phase = 'intermission'; this.timer = 4;
     this.queue = []; this.spawnT = 0; this.kills = 0; this.score = 0; this.headshots = 0;
     this.endT = 0; this.time = 0;
+    this.reached = true; // the match opens in the first area
+    this.marker.update(null);
     this.decrypt = DECRYPT.start; this.warned = 0;
     this.hud.reset();
     this.hud.objective('STOP THE QUANTUM DECRYPTION');
+  }
+
+  /** The area of the current wave, or of the coming one during a break. Null in the core fight. */
+  get area() {
+    if (this.phase === 'intermission') return AREAS[this.wave] || null;
+    return this.phase === 'wave' ? AREAS[this.wave - 1] : null;
   }
 
   startWave(n) {
@@ -145,6 +159,7 @@ export class Game {
     this.core.reset();
     this.removePickups((k) => k.type === 'qubit');
     if (this.decrypt >= 100) { this.decrypt = DECRYPT.start; this.warned = 0; }
+    this.reached = false;
     if (n > WAVES.length) this.startCorePhase();
     else this.startWave(Math.max(1, n | 0));
   }
@@ -152,9 +167,15 @@ export class Game {
   spawnEnemy(type, at) {
     if (!at) {
       const p = this.player.pos;
-      const far = SPAWNS.filter(([x, z]) => Math.hypot(x - p.x, z - p.z) > 24);
-      const [x, z] = pick(far.length ? far : SPAWNS);
-      at = new THREE.Vector3(x + rand(-1.2, 1.2), 0, z + rand(-1.2, 1.2));
+      const gap = ([x, z]) => Math.hypot(x - p.x, z - p.z);
+      const clear = (s) => gap(s) > 24;
+      // waves arrive from the spawn points round their area; the core calls in from everywhere
+      let pool = this.phase === 'wave' ? AREAS[this.wave - 1].spawns.filter(clear) : [];
+      if (!pool.length) pool = SPAWNS.filter(clear);
+      const spot = pool.length ? pick(pool) : SPAWNS.reduce((a, b) => (gap(b) > gap(a) ? b : a));
+      at = new THREE.Vector3(spot[0] + rand(-1.2, 1.2), 0, spot[1] + rand(-1.2, 1.2));
+      // the scatter must not carry a machine back inside the safe distance
+      if (Math.hypot(at.x - p.x, at.z - p.z) <= 24) at.set(spot[0], 0, spot[1]);
     }
     const e = new Enemy(this.scene, this.M, type, at, 1 + Math.max(0, this.wave - 1) * 0.04);
     this.world.collision.resolve(e.pos, e.radius);
@@ -360,11 +381,28 @@ export class Game {
     if (!p.alive) { this.phase = 'defeat'; this.endT = 1.8; this.audio.play('lose'); this.music.lose('death'); }
   }
 
-  dropAmmo(pos) {
+  dropAmmo(pos, life = 30) {
     const mesh = new THREE.Mesh(this.pickupGeo, this.pickupMat);
     mesh.position.set(pos.x, 0.5, pos.z);
     this.scene.add(mesh);
-    this.pickups.push({ type: 'ammo', mesh, life: 30 });
+    const k = { type: 'ammo', mesh, life };
+    this.pickups.push(k);
+    return k;
+  }
+
+  /** The pause between waves: point the squad at the next area and stock it with ammo. */
+  startBreak() {
+    this.phase = 'intermission'; this.timer = BREAK;
+    this.reached = false;
+    const next = this.area;
+    // these last through the break and well into the wave
+    for (const [x, z] of next.ammo) {
+      const { mesh } = this.dropAmmo({ x, z }, BREAK + 30);
+      mesh.scale.setScalar(1.35);
+      mesh.add(this.crateTag.create());
+    }
+    this.music.intermission();
+    this.hud.banner('WAVE CLEARED', `NEXT: ${next.name} — ammo and health restored`);
   }
 
   /** A walkable, visible point in front of the player. */
@@ -449,7 +487,9 @@ export class Game {
   pushDecryption(amount) { this.decrypt = Math.max(0, this.decrypt - amount); }
 
   updateDecryption(dt) {
-    const [base, each] = this.phase === 'wave' ? DECRYPT.wave : this.phase === 'core' ? DECRYPT.core : [DECRYPT.intermission, 0];
+    // the opening countdown keeps the full rate; only the longer breaks between waves are scaled
+    const idle = DECRYPT.intermission * (this.wave === 0 ? 1 : DECRYPT.breakScale);
+    const [base, each] = this.phase === 'wave' ? DECRYPT.wave : this.phase === 'core' ? DECRYPT.core : [idle, 0];
     this.decrypt = Math.min(100, this.decrypt + (base + each * Math.min(9, this.enemies.length)) * dt);
     // warnings re-arm once the meter has been pushed well back down
     while (this.warned > 0 && this.decrypt < DECRYPT.warnings[this.warned - 1][0] - 10) this.warned--;
@@ -473,10 +513,13 @@ export class Game {
 
   updateWaves(dt) {
     const living = this.enemies.length;
+    const area = this.area, p = this.player.pos;
+    if (area && Math.hypot(p.x - area.at[0], p.z - area.at[1]) < AREA_RADIUS) this.reached = true;
     if (this.phase === 'intermission') {
       this.timer -= dt;
       this.music.countdown(this.wave + 1, this.timer);
-      this.hud.objective(`STOP THE QUANTUM DECRYPTION — ${this.wave === 0 ? 'first contact' : 'next wave'} in ${Math.ceil(this.timer)}…`);
+      const lead = this.wave === 0 ? 'STOP THE QUANTUM DECRYPTION — first contact' : `${this.reached ? 'HOLD' : 'MOVE TO'} ${area.name} — next wave`;
+      this.hud.objective(`${lead} in ${Math.max(0, Math.ceil(this.timer))}…`);
       if (this.timer <= 0) this.startWave(this.wave + 1);
     } else if (this.phase === 'wave') {
       const w = WAVES[this.wave - 1];
@@ -492,11 +535,7 @@ export class Game {
         this.player.hp = this.player.maxHp;
         for (const t of this.teammates) { if (!t.alive) t.revive(this); t.hp = t.maxHp; }
         if (this.wave >= WAVES.length) this.startCorePhase();
-        else {
-          this.phase = 'intermission'; this.timer = 7;
-          this.music.intermission();
-          this.hud.banner('WAVE CLEARED', 'Decryption set back — ammo and health restored');
-        }
+        else this.startBreak();
       }
     } else if (this.phase === 'core') {
       this.spawnT -= dt;
@@ -525,6 +564,7 @@ export class Game {
       }
       if (this.endT <= 0) this.onEnd(this.phase === 'victory');
     } else this.updateWaves(dt);
+    this.marker.update(this.phase === 'intermission' && this.wave > 0 ? this.area : null, p, this.time);
     for (const t of this.teammates) t.update(this, dt, this.time);
     for (const e of this.enemies) e.update(this, dt, this.time);
     this.enemies = this.enemies.filter((e) => e.alive);
