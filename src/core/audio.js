@@ -1,12 +1,21 @@
 import { clamp, rand } from './utils.js';
 
+const LEVEL = 0.6;
+/** Effects loud enough to push the music down for a moment. */
+const DUCKS = { explosion: 0.9, collapse: 0.35, shield: 0.15 };
+
 /** Fully procedural WebAudio sound effects. */
 export class Audio {
-  constructor() { this.ctx = null; this.listener = { x: 0, z: 0, yaw: 0 }; this.muted = false; }
+  constructor() {
+    this.ctx = null; this.listener = { x: 0, z: 0, yaw: 0 }; this.muted = false; this.held = false;
+    this.onReady = () => {}; // (ctx, musicInput) once a context exists
+    this.onEffect = () => {}; // (name, duckAmount) for effects the music reacts to
+  }
 
-  unlock() {
+  /** @param {boolean} [gesture] a controller press, which browsers may not count as user activation */
+  unlock(gesture = false) {
     // browsers refuse audio before a user gesture (e.g. with ?autostart=1)
-    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    if (!gesture && navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -14,18 +23,30 @@ export class Audio {
       const comp = c.createDynamicsCompressor();
       comp.connect(c.destination);
       this.master = c.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.6;
+      this.master.gain.value = this.level();
       this.master.connect(comp);
+      // music joins beside the effects master, at the same level, so pausing can silence one and not the other
+      const music = c.createGain();
+      music.gain.value = LEVEL;
+      music.connect(comp);
       this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       this.ambience();
+      this.onReady(c, music);
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    this.resume();
   }
 
-  toggleMute() { this.muted = !this.muted; if (this.master) this.master.gain.value = this.muted ? 0 : 0.6; }
+  level() { return this.muted || this.held ? 0 : LEVEL; }
+  toggleMute() { this.muted = !this.muted; if (this.master) this.master.gain.value = this.level(); }
+  /** Silences effects and ambience (pause menu) while the context keeps running for the music. */
+  hold(on) { this.held = on; if (this.master) this.master.gain.value = this.level(); }
   suspend() { this.ctx?.suspend().catch(() => {}); }
+  resume() {
+    // covers iOS's 'interrupted' state as well as 'suspended'
+    if (this.ctx && !document.hidden && this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {});
+  }
 
   out(pos, vol) {
     const c = this.ctx;
@@ -65,6 +86,8 @@ export class Audio {
   play(name, pos = null, vol = 1) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const o = this.out(pos, vol);
+    if (name === 'glitch') this.onEffect(name, 0);
+    else if (DUCKS[name]) this.onEffect(name, DUCKS[name] * Math.min(1, o.gain.value));
     switch (name) {
       case 'rifle':
         // crack, body, chest thump, then a tail slapping back off the buildings

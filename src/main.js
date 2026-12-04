@@ -8,12 +8,13 @@ import { World, FIRES } from './world/world.js';
 import { createSky } from './world/sky.js';
 import { makeCharacterMaterials } from './entities/materials.js';
 import { Input, idleCommand } from './core/input.js';
-import { TouchControls } from './core/touch.js';
+import { TouchControls, IS_HANDHELD } from './core/touch.js';
 import { Gamepads, PAD } from './core/gamepad.js';
 import { settings } from './core/settings.js';
 import { clamp } from './core/utils.js';
 import { applyScheme, notice } from './ui/prompts.js';
 import { Audio } from './core/audio.js';
+import { Music } from './core/music.js';
 import { HUD } from './ui/hud.js';
 import { Game } from './game/game.js';
 import { setupDebug } from './game/debug.js';
@@ -66,6 +67,10 @@ async function boot() {
   const viewmodel = new Viewmodel(M, envMap);
   pipeline.setup(scene, camera, viewmodel.scene, viewmodel.camera);
   const audio = new Audio();
+  const music = new Music(null, null, { maxVoices: IS_HANDHELD ? 88 : 112 });
+  music.prepare(); // instruments are synthesised in the background, ready for the first gesture
+  audio.onReady = (ctx, input) => music.attach(ctx, input);
+  audio.onEffect = (name, amount) => { if (name === 'glitch') music.glitch(); else music.duck(amount); };
   const hud = new HUD();
   const pad = new Gamepads();
   let game, input; // assigned below; the touch layer can call back before then
@@ -77,6 +82,7 @@ async function boot() {
   const toggleMute = () => {
     audio.unlock();
     audio.toggleMute();
+    music.setMuted(audio.muted);
     touch.root.querySelector('.mute').classList.toggle('off', audio.muted);
     notice(audio.muted ? 'SOUND OFF' : 'SOUND ON');
   };
@@ -93,7 +99,7 @@ async function boot() {
     onActive: () => { if (game) { refreshScheme(); if (input.locked) document.exitPointerLock(); } },
   });
   input = new Input(canvas, { touch, pad });
-  game = new Game({ scene, camera, world, fx, audio, hud, viewmodel, materials: M });
+  game = new Game({ scene, camera, world, fx, audio, music, hud, viewmodel, materials: M });
   game.rumble = (strong, weak, ms) => { if (input.lastDevice === 'pad') pad.rumble(strong, weak, ms); };
 
   let hadLock = false, endedAt = 0;
@@ -106,11 +112,17 @@ async function boot() {
     input.enabled = state === 'playing';
     input.reset();
     touch.setMode(state === 'playing' ? 'play' : state === 'paused' ? 'paused' : 'hidden');
+    audio.hold(state === 'paused');
+    music.pause(state === 'paused');
     show(state === 'title' ? 'title' : state === 'paused' ? 'pause' : state === 'playing' ? null : 'end');
   };
   const play = (lock = true) => { audio.unlock(); setState('playing'); if (lock) input.lock(); };
-  const deploy = (lock = true) => { game.reset(); play(lock); };
-  function pause() { if (game.state !== 'playing') return; setState('paused'); audio.suspend(); if (input.locked) document.exitPointerLock(); }
+  const deploy = (lock = true) => {
+    game.reset();
+    music.setIntensity(1, { calm: true }); // the countdown to first contact builds from here
+    play(lock);
+  };
+  function pause() { if (game.state !== 'playing') return; setState('paused'); if (input.locked) document.exitPointerLock(); }
 
   game.onEnd = (won) => {
     setState(won ? 'won' : 'lost');
@@ -139,14 +151,13 @@ async function boot() {
   $('title').addEventListener('click', () => deploy());
   $('pause').addEventListener('click', () => play());
   $('restart').addEventListener('click', () => deploy());
-  $('quit').addEventListener('click', (e) => { e.stopPropagation(); game.reset(); setState('title'); });
+  $('quit').addEventListener('click', (e) => { e.stopPropagation(); game.reset(); music.setIntensity(0); setState('title'); });
   canvas.addEventListener('mousedown', () => { audio.unlock(); if (game.state === 'playing' && !input.locked) input.lock(); });
   document.addEventListener('pointerlockchange', () => {
     if (input.locked) hadLock = true;
     else if (hadLock) { hadLock = false; if (!touch.active) pause(); }
   });
   addEventListener('keydown', (e) => {
-    if (game.state === 'playing') audio.unlock();
     if (e.code === 'KeyM' && !e.repeat) toggleMute();
     if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) {
       if (game.state === 'playing') pause();
@@ -154,7 +165,14 @@ async function boot() {
     }
     if (e.code === 'Enter' && game.state === 'title') deploy();
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && (hadLock || touch.active || pad.connected)) pause(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (hadLock || touch.active || pad.connected) pause();
+      audio.suspend();
+    } else audio.resume();
+  });
+  // the first gesture of any kind starts the audio, and later ones recover it if the browser stopped it
+  for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click']) addEventListener(type, () => audio.unlock(), true);
   // turning the phone upright covers the screen, so hold the fight
   matchMedia('(orientation: portrait)').addEventListener('change', (e) => { if (e.matches && touch.active && !document.body.classList.contains('rotate-ok')) pause(); });
   addEventListener('resize', () => pipeline.resize());
@@ -169,6 +187,7 @@ async function boot() {
   const padMenus = () => {
     const hit = (b) => pad.pressed.has(b);
     if (!pad.pressed.size) return;
+    audio.unlock(true);
     const state = game.state;
     if (hit(PAD.VIEW)) toggleMute();
     if (state === 'title') { if (hit(PAD.A) || hit(PAD.MENU)) deploy(false); }
@@ -211,7 +230,7 @@ async function boot() {
     input.endFrame();
   };
 
-  const debug = setupDebug(game, { deploy, params, input, tick });
+  const debug = setupDebug(game, { deploy, params, input, tick, music });
 
   const clock = new THREE.Timer();
   let drawn = false;

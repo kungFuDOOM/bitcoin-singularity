@@ -52,6 +52,41 @@ the browser. Touch controls appear automatically on touch devices.
   (`src/entities/quantum.js`).
 - **Phase Drones** (from wave 3) teleport 3–6 m and fire decryption beams.
 
+## Music
+
+A procedural cinematic score in D minor, synthesised with Web Audio (no audio files). It starts
+on the first click, key, tap or controller button (browsers require one).
+
+| When | What plays |
+| --- | --- |
+| Title | 80 BPM: drone, low strings, a distant drum heartbeat, a hint of choir |
+| Wave 1 | 96 BPM: taiko on the beat, low string ostinato in 8ths, sub pulse |
+| Wave 2 | 96 BPM: 16th ostinato, tom fills, shaker, low brass stabs |
+| Wave 3 | 100 BPM: horn theme, choir, snare on 2 and 4, quantum blips |
+| Wave 4 | 104 BPM: high strings and runs, brass harmony, anvil, bigger drums and choir |
+| Wave 5 | 108 BPM: double-time ostinato, rising tension sweeps |
+| Core | 120 BPM: full climax, theme in octaves with choir, 16-bar loop lifting to F major |
+| Victory | D major fanfare, timpani roll and cymbal swell |
+| Death / Bitcoin cracked | Sinking drone, sub boom, string cluster; cracked adds corrupted data |
+
+- Countdowns build with a riser and drum roll, and each wave lands with a boom on the beat.
+  Between waves the percussion thins out.
+- Pause muffles the music to 25%. Mute (`M`, View, ♪) silences it with the sound effects (like
+  them, it is not remembered after a reload). A hidden tab suspends audio.
+- Explosions briefly duck the music. On a first visit, clicking the title deploys at once, so
+  the title theme is heard after a non-deploy key or button, or after abandoning a mission.
+
+Code: `src/core/music.js` (sequencer and arrangement; `MIX`, `BPM`, `MUSIC_GAIN`),
+`src/core/musicBank.js` (instrument synthesis, run in `musicWorker.js`).
+
+```sh
+python3 tools/render_music.py    # previews to ../bitcoin-singularity-shots/music/
+python3 tools/analyse_music.py   # loudness, peaks, spectrum, clicks, spectrograms
+npm run build && python3 tools/test_music.py   # behaviour checks in headless Chrome
+```
+
+The tools need Python with playwright and numpy, plus ffmpeg and Chrome.
+
 ## Debug hooks
 
 | URL | Effect |
@@ -68,19 +103,19 @@ the browser. Touch controls appear automatically on touch devices.
 `window.__game` exposes `state`, `phase`, `player`, `teammates`, `enemies`, `core`, `wave`
 (6 = core phase), `kills`, `score`, `snapshot()`, `skipToWave(n)`, `setView(yawDeg, pitchDeg)`
 `godMode(bool)`, `corpses`, `input` (`state`, `move`, `look`, `fire`, `scheme`, `lastDevice`,
-`gamepad`), `overcharge(on)`, `decryption`, `setDecryption(pct)`, `pickups`, `ghosts`
+`gamepad`), `music` (`level`, `muted`, `paused`, `sting`, `ctx.state`, gains), `overcharge(on)`, `decryption`, `setDecryption(pct)`, `pickups`, `ghosts`
 and `tick(dt, n)`, which steps the simulation without rendering.
 
 ## Layout
 
 ```
-src/core/       input (keyboard, mouse, touch, gamepad), settings, procedural audio, math helpers
+src/core/       input (keyboard, mouse, touch, gamepad), settings, procedural audio and music, helpers
 src/world/      map, sky, collision, pathfinding
 src/entities/   actor base, player, teammate and enemy AI, core, character models
 src/render/     procedural textures, geometry merging, effects, viewmodel, post-processing
 src/game/       waves, combat, pickups, debug hooks
 src/ui/         HUD, button prompts and styles
-tools/          prepare_assets.py (rebuilds public/assets from art-source; needs Pillow)
+tools/          prepare_assets.py (rebuilds public/assets from art-source; needs Pillow), music tools
 ```
 
 For later co-op: combatants extend `Actor` (id + `serialize()`), the player is driven by a plain

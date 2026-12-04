@@ -38,8 +38,8 @@ export const DECRYPT = {
 export class Game {
   rumble() {} // replaced by the input layer when a controller is in use
 
-  constructor({ scene, camera, world, fx, audio, hud, viewmodel, materials }) {
-    Object.assign(this, { scene, camera, world, fx, audio, hud, viewmodel, M: materials });
+  constructor({ scene, camera, world, fx, audio, music, hud, viewmodel, materials }) {
+    Object.assign(this, { scene, camera, world, fx, audio, music, hud, viewmodel, M: materials });
     this.core = new SingularityCore(scene, world, materials);
     this.nav = new Nav(world.collision);
     this.player = new Player();
@@ -96,6 +96,7 @@ export class Game {
     this.spawnT = 0.2;
     this.hud.banner(`WAVE ${n}`, WAVE_NOTES[n - 1]);
     this.audio.play('wave');
+    this.music.waveStart(n);
     if (n === 3) {
       this.dropQubit(this.spotAhead(7), 45);
       this.audio.play('qdrop');
@@ -112,6 +113,7 @@ export class Game {
     this.hud.banner('QUANTUM SHIELD DOWN', 'Destroy the core');
     this.hud.objective('QUANTUM SHIELD DOWN — DESTROY THE CORE');
     this.hud.toast('SATOSHI', 'The shield\'s down! Light up that quantum core!');
+    this.music.core();
     this.audio.play('wave'); this.audio.play('explosion', this.core.pos, 1);
   }
 
@@ -217,6 +219,7 @@ export class Game {
         this.hud.hitmarker(false, false);
         this.damageCore(dmg, end, this.player);
         this.audio.play('hit');
+        this.music.duck(0.12);
       }
     } else if (wall) {
       this.fx.impact(wall);
@@ -270,6 +273,7 @@ export class Game {
     this.endT = 3.4;
     this.score += 5000;
     this.core.destroy();
+    this.music.win();
     for (const e of this.enemies) { e.hp = 0; e.die(this, new THREE.Vector3(e.pos.x, 0, e.pos.z).normalize()); }
     this.enemies.length = 0;
     for (const b of this.bolts) this.scene.remove(b.mesh);
@@ -353,7 +357,7 @@ export class Game {
     if (p.god) return;
     p.hp = Math.max(0, p.hp - amount);
     p.sinceHit = 0;
-    if (!p.alive) { this.phase = 'defeat'; this.endT = 1.8; this.audio.play('lose'); }
+    if (!p.alive) { this.phase = 'defeat'; this.endT = 1.8; this.audio.play('lose'); this.music.lose('death'); }
   }
 
   dropAmmo(pos) {
@@ -462,6 +466,7 @@ export class Game {
       this.hud.objective('DECRYPTION COMPLETE');
       this.core.shieldFlash = 1;
       this.fx.glitch(this.core.aimPoint, 5, 140);
+      this.music.lose('cracked');
       this.audio.play('lose'); this.audio.play('glitch', null, 1.2);
     }
   }
@@ -470,6 +475,7 @@ export class Game {
     const living = this.enemies.length;
     if (this.phase === 'intermission') {
       this.timer -= dt;
+      this.music.countdown(this.wave + 1, this.timer);
       this.hud.objective(`STOP THE QUANTUM DECRYPTION — ${this.wave === 0 ? 'first contact' : 'next wave'} in ${Math.ceil(this.timer)}…`);
       if (this.timer <= 0) this.startWave(this.wave + 1);
     } else if (this.phase === 'wave') {
@@ -488,6 +494,7 @@ export class Game {
         if (this.wave >= WAVES.length) this.startCorePhase();
         else {
           this.phase = 'intermission'; this.timer = 7;
+          this.music.intermission();
           this.hud.banner('WAVE CLEARED', 'Decryption set back — ammo and health restored');
         }
       }

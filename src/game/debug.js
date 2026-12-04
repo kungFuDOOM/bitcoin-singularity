@@ -3,7 +3,7 @@ import * as THREE from 'three';
 const rad = THREE.MathUtils.degToRad;
 
 /** window.__game hooks and URL presets for automated screenshots. */
-export function setupDebug(game, { deploy, params, input, tick }) {
+export function setupDebug(game, { deploy, params, input, tick, music }) {
   window.__game = {
     get state() { return game.state; },
     get phase() { return game.phase; },
@@ -19,6 +19,17 @@ export function setupDebug(game, { deploy, params, input, tick }) {
     get pickups() { return game.pickups; },
     get decryption() { return game.decrypt; },
     setDecryption(pct) { game.decrypt = Math.max(0, Math.min(100, +pct)); },
+    /** Score state, for tests. */
+    get music() {
+      return {
+        level: music.level, target: music.target, calm: music.calm, muted: music.muted, paused: music.paused,
+        sting: music.sting, ready: music.ready, riser: !!music.riser, pending: music.pending && { ...music.pending },
+        ctx: { state: music.ctxState, time: music.ctx?.currentTime ?? 0 },
+        busGain: music.bus?.gain.value ?? null, muteGain: music.muteGain?.gain.value ?? null,
+        pauseGain: music.pauseGain?.gain.value ?? null, lowpass: music.pauseFilter?.frequency.value ?? null,
+        duckGain: music.duckGain?.gain.value ?? null, stats: { ...music.stats }, raw: music,
+      };
+    },
     /** Toggles Quantum Overcharge. */
     overcharge(on = true) { game.setOvercharge(!!on); return game.player.overT; },
     input: {

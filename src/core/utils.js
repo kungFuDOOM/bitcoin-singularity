@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+export { seeded } from './rng.js';
+
 export const TAU = Math.PI * 2;
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -10,22 +12,6 @@ export const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 export function angleDamp(a, b, rate, dt) {
   let d = ((b - a + Math.PI) % TAU + TAU) % TAU - Math.PI;
   return a + d * (1 - Math.exp(-rate * dt));
-}
-
-/** Deterministic RNG so the map is identical for every client. */
-export function seeded(seed) {
-  let s = seed >>> 0;
-  const f = () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  f.range = (a, b) => a + f() * (b - a);
-  f.int = (a, b) => Math.floor(f.range(a, b + 1));
-  f.pick = (arr) => arr[Math.floor(f() * arr.length)];
-  return f;
 }
 
 /** Ray (normalized dir) vs sphere. Returns distance or Infinity. */
