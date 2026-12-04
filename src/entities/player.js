@@ -10,8 +10,8 @@ export const SPRINT_OUT = 0.15;
 export const SLIDE_TIME = 0.68;
 // reload durations and the moments (0..1) where each step lands
 export const RELOAD = {
-  tactical: { time: 1.6, out: 0.2, in: 0.64 },
-  empty: { time: 2.35, out: 0.14, in: 0.5, charge: 0.78 },
+  tactical: { time: 1.6 / 1.5, out: 0.2, in: 0.64 },
+  empty: { time: 2.35 / 1.5, out: 0.14, in: 0.5, charge: 0.78 },
 };
 
 const smooth = (t) => t * t * (3 - 2 * t);
