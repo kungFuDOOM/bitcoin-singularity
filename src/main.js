@@ -1,0 +1,233 @@
+import * as THREE from 'three';
+import './ui/style.css';
+import { Pipeline } from './render/pipeline.js';
+import { makeMaterials } from './render/textures.js';
+import { FX } from './render/fx.js';
+import { Viewmodel } from './render/viewmodel.js';
+import { World, FIRES } from './world/world.js';
+import { createSky } from './world/sky.js';
+import { makeCharacterMaterials } from './entities/materials.js';
+import { Input, idleCommand } from './core/input.js';
+import { TouchControls } from './core/touch.js';
+import { Gamepads, PAD } from './core/gamepad.js';
+import { settings } from './core/settings.js';
+import { applyScheme, notice } from './ui/prompts.js';
+import { Audio } from './core/audio.js';
+import { HUD } from './ui/hud.js';
+import { Game } from './game/game.js';
+import { setupDebug } from './game/debug.js';
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+
+async function loadAssets() {
+  const loader = new THREE.TextureLoader();
+  const load = async (file, srgb = true) => {
+    const t = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/${file}`);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  };
+  const [coinFace, robotFace, robotGlow] = await Promise.all([load('coin_face.jpg'), load('robot_face.png'), load('robot_glow.jpg')]);
+  return { coinFace, robotFace, robotGlow };
+}
+
+async function boot() {
+  const canvas = $('game');
+  const pipeline = new Pipeline(canvas);
+  const assets = await loadAssets();
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(76, innerWidth / innerHeight, 0.08, 600);
+  const mats = makeMaterials();
+
+  // environment reflections come from the same dusk sky
+  const pmrem = new THREE.PMREMGenerator(pipeline.renderer);
+  const envScene = new THREE.Scene();
+  envScene.add(createSky());
+  const envMap = pmrem.fromScene(envScene, 0.02, 0.1, 500).texture;
+  scene.environment = envMap;
+  scene.environmentIntensity = 0.65;
+
+  // metals get extra soft boxes so chrome stays readable against the dusk
+  for (const [color, x, y, z, w, h] of [[0x9fb6e8, 60, 45, 60, 55, 30], [0xffb070, -80, 25, 30, 25, 50], [0xdfe6ff, 0, 90, 20, 60, 25], [0xff3a22, -10, 30, -90, 30, 30]]) {
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.4), side: THREE.DoubleSide }));
+    panel.position.set(x, y, z);
+    panel.lookAt(0, 0, 0);
+    envScene.add(panel);
+  }
+  const metalEnv = pmrem.fromScene(envScene, 0.02, 0.1, 500).texture;
+
+  const world = new World(scene, mats);
+  const fx = new FX(scene, FIRES);
+  const M = makeCharacterMaterials(assets, mats, metalEnv);
+  M.glowTex = fx.glowTex;
+  const viewmodel = new Viewmodel(M, envMap);
+  pipeline.setup(scene, camera, viewmodel.scene, viewmodel.camera);
+  const audio = new Audio();
+  const hud = new HUD();
+  const pad = new Gamepads();
+  let game, input; // assigned below; the touch layer can call back before then
+  let scheme = '';
+  const refreshScheme = () => {
+    const next = pad.connected ? 'pad' : touch.active ? 'touch' : 'kb';
+    if (next !== scheme) applyScheme((scheme = next), hud);
+  };
+  const toggleMute = () => {
+    audio.unlock();
+    audio.toggleMute();
+    touch.root.querySelector('.mute').classList.toggle('off', audio.muted);
+    notice(audio.muted ? 'SOUND OFF' : 'SOUND ON');
+  };
+  const touch = new TouchControls({
+    force: params.get('touch') === '1',
+    onFirstTouch: (handheld) => {
+      audio.unlock();
+      const el = document.documentElement;
+      // phones go fullscreen landscape where the browser allows it
+      if (handheld && el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
+    },
+    onPause: () => { if (game.state === 'playing') pause(); else if (game.state === 'paused') play(); },
+    onMute: toggleMute,
+    onActive: () => { if (game) { refreshScheme(); if (input.locked) document.exitPointerLock(); } },
+  });
+  input = new Input(canvas, { touch, pad });
+  game = new Game({ scene, camera, world, fx, audio, hud, viewmodel, materials: M });
+  game.rumble = (strong, weak, ms) => { if (input.lastDevice === 'pad') pad.rumble(strong, weak, ms); };
+
+  let hadLock = false, endedAt = 0;
+  const show = (id) => {
+    for (const s of ['title', 'pause', 'end']) $(s).classList.toggle('hidden', s !== id);
+    $('hud').classList.toggle('hidden', game.state === 'title' || game.state === 'won' || game.state === 'lost');
+  };
+  const setState = (state) => {
+    game.state = state;
+    input.enabled = state === 'playing';
+    input.reset();
+    touch.setMode(state === 'playing' ? 'play' : state === 'paused' ? 'paused' : 'hidden');
+    show(state === 'title' ? 'title' : state === 'paused' ? 'pause' : state === 'playing' ? null : 'end');
+  };
+  const play = (lock = true) => { audio.unlock(); setState('playing'); if (lock) input.lock(); };
+  const deploy = (lock = true) => { game.reset(); play(lock); };
+  function pause() { if (game.state !== 'playing') return; setState('paused'); audio.suspend(); if (input.locked) document.exitPointerLock(); }
+
+  game.onEnd = (won) => {
+    setState(won ? 'won' : 'lost');
+    endedAt = performance.now();
+    if (input.locked) document.exitPointerLock();
+    if (won) audio.play('win');
+    $('end').classList.toggle('lost', !won);
+    $('end-title').textContent = won ? 'SINGULARITY DESTROYED' : 'YOU GOT REKT';
+    $('end-sub').textContent = won ? 'The ledger is safe. Humanity keeps its keys.' : 'The machines overran your position.';
+    $('end-kills').textContent = game.kills;
+    $('end-heads').textContent = game.headshots;
+    $('end-score').textContent = game.score.toLocaleString('en-US');
+    $('end-wave').textContent = game.wave > 5 ? 'CORE' : `${game.wave} / 5`;
+  };
+
+  const slider = $('sens');
+  const showSensitivity = () => { slider.value = settings.sensitivity; $('sens-value').textContent = `${settings.sensitivity.toFixed(2)}×`; };
+  slider.addEventListener('input', () => { settings.setSensitivity(parseFloat(slider.value)); showSensitivity(); });
+  $('options').addEventListener('click', (e) => e.stopPropagation());
+  showSensitivity();
+
+  $('title').addEventListener('click', () => deploy());
+  $('pause').addEventListener('click', () => play());
+  $('restart').addEventListener('click', () => deploy());
+  $('quit').addEventListener('click', (e) => { e.stopPropagation(); game.reset(); setState('title'); });
+  canvas.addEventListener('mousedown', () => { audio.unlock(); if (game.state === 'playing' && !input.locked) input.lock(); });
+  document.addEventListener('pointerlockchange', () => {
+    if (input.locked) hadLock = true;
+    else if (hadLock) { hadLock = false; if (!touch.active) pause(); }
+  });
+  addEventListener('keydown', (e) => {
+    if (game.state === 'playing') audio.unlock();
+    if (e.code === 'KeyM' && !e.repeat) toggleMute();
+    if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat) {
+      if (game.state === 'playing') pause();
+      else if (game.state === 'paused' && e.code === 'KeyP') play();
+    }
+    if (e.code === 'Enter' && game.state === 'title') deploy();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && (hadLock || touch.active || pad.connected)) pause(); });
+  // turning the phone upright covers the screen, so hold the fight
+  matchMedia('(orientation: portrait)').addEventListener('change', (e) => { if (e.matches && touch.active && !document.body.classList.contains('rotate-ok')) pause(); });
+  addEventListener('resize', () => pipeline.resize());
+
+  pad.onConnection = (on) => {
+    refreshScheme();
+    notice(on ? 'Controller connected' : 'Controller disconnected');
+    if (!on) pause();
+  };
+
+  /** Controller buttons that drive menus. */
+  const padMenus = () => {
+    const hit = (b) => pad.pressed.has(b);
+    if (!pad.pressed.size) return;
+    const state = game.state;
+    if (hit(PAD.VIEW)) toggleMute();
+    if (state === 'title') { if (hit(PAD.A) || hit(PAD.MENU)) deploy(false); }
+    else if (state === 'playing') { if (hit(PAD.MENU)) pause(); }
+    else if (state === 'paused') {
+      if (hit(PAD.A) || hit(PAD.MENU)) play(false);
+      const step = (hit(PAD.RIGHT) ? 1 : 0) - (hit(PAD.LEFT) ? 1 : 0);
+      if (step) { settings.setSensitivity(settings.sensitivity + step * 0.1); showSensitivity(); }
+    } else if (hit(PAD.A) && performance.now() - endedAt > 700) deploy(false);
+  };
+
+  const idle = idleCommand();
+  let time = 0;
+  /** One step of input and simulation, independent of rendering. */
+  const tick = (dt, adapt = 0) => {
+    pad.poll(dt);
+    padMenus();
+    const state = game.state;
+    if (state !== 'paused') {
+      time += dt;
+      if (state === 'playing') {
+        const cmd = input.command(dt);
+        game.update(dt, game.player.alive ? cmd : idle);
+        touch.paint(game.player.sprinting || game.player.sprintLock);
+        hud.update(game, dt);
+        if (adapt) pipeline.adapt(adapt);
+      } else if (state === 'title') {
+        // slow cinematic drift behind the key art
+        camera.position.set(Math.sin(time * 0.07) * 6, 3.2, 31);
+        camera.lookAt(0, 4, 0);
+        for (const t of game.teammates) t.model.root.position.copy(t.pos);
+      }
+      world.update(time, camera);
+      game.core.update(dt, time, fx);
+      fx.update(dt, camera.position);
+      const p = game.player;
+      audio.update(dt, { x: p.pos.x, z: p.pos.z, yaw: p.yaw }, game.core.pos, game.core.alive);
+    }
+    input.endFrame();
+  };
+
+  const debug = setupDebug(game, { deploy, params, input, tick });
+
+  const clock = new THREE.Timer();
+  let drawn = false;
+  const frame = (stamp) => {
+    clock.update(stamp);
+    const raw = clock.getDelta();
+    tick(Math.min(raw, 0.05), !params.has('shot') && raw < 0.5 ? raw : 0);
+    // the title art covers the canvas, so skip most of that rendering cost
+    const state = game.state;
+    if (state !== 'title' || !drawn) { pipeline.render(time, state === 'playing' || state === 'paused'); drawn = true; }
+  };
+
+  $('loading').remove();
+  refreshScheme();
+  setState('title');
+  $('title').style.setProperty('--art', `url("${new URL(`${import.meta.env.BASE_URL}assets/keyart.jpg`, location.href).href}")`);
+  debug.start();
+  pipeline.renderer.setAnimationLoop(frame);
+}
+
+boot().catch((err) => {
+  console.error(err);
+  const el = document.getElementById('loading');
+  if (el) el.textContent = `Failed to start: ${err.message}`;
+});

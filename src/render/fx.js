@@ -1,0 +1,321 @@
+import * as THREE from 'three';
+import { rand, TAU } from '../core/utils.js';
+import { radialTexture, smokeTexture, bulletHoleTexture } from './textures.js';
+import { FOG_COLOR } from '../world/sky.js';
+
+/** Pooled camera-facing particles drawn in a single instanced call. */
+class Particles {
+  constructor(max, texture, additive) {
+    this.max = max;
+    this.list = [];
+    const g = new THREE.InstancedBufferGeometry();
+    const q = new THREE.PlaneGeometry(1, 1);
+    g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv);
+    const attr = (n) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n).setUsage(THREE.DynamicDrawUsage);
+    this.aPos = attr(3); this.aCol = attr(4); this.aDat = attr(2);
+    g.setAttribute('iPos', this.aPos); g.setAttribute('iCol', this.aCol); g.setAttribute('iDat', this.aDat);
+    g.instanceCount = 0;
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: texture }, fogColor: { value: FOG_COLOR } },
+      transparent: true, depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      vertexShader: `
+        attribute vec3 iPos; attribute vec4 iCol; attribute vec2 iDat;
+        varying vec2 vUv; varying vec4 vCol; varying float vFog;
+        void main(){
+          vUv = uv; vCol = iCol;
+          vec4 mv = viewMatrix * vec4(iPos, 1.0);
+          float c = cos(iDat.y), s = sin(iDat.y);
+          mv.xy += mat2(c, s, -s, c) * position.xy * iDat.x;
+          float d = -mv.z * 0.012; vFog = 1.0 - exp(-d*d);
+          vCol.a *= smoothstep(0.3, 0.3 + iDat.x * 0.7, -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform sampler2D map; uniform vec3 fogColor; varying vec2 vUv; varying vec4 vCol; varying float vFog;
+        void main(){
+          vec4 t = texture2D(map, vUv);
+          vec3 col = t.rgb * vCol.rgb; float a = t.a * vCol.a;
+          ${additive ? 'a *= 1.0 - vFog*0.8;' : 'col = mix(col, fogColor, vFog);'}
+          if (a < 0.003) discard;
+          gl_FragColor = vec4(col, a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.mesh = new THREE.Mesh(g, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = additive ? 3 : 2;
+  }
+
+  emit(p) {
+    if (this.list.length >= this.max) this.list.shift();
+    this.list.push({
+      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, age: 0, s0: 1, s1: 1, a: 1, fadeIn: 0.05,
+      r: 1, g: 1, b: 1, rot: rand(TAU), spin: 0, grav: 0, drag: 0, ...p,
+    });
+  }
+
+  update(dt) {
+    const L = this.list;
+    let n = 0;
+    for (let i = 0; i < L.length; i++) {
+      const p = L[i];
+      p.age += dt;
+      if (p.age >= p.life) continue;
+      p.vy -= p.grav * dt;
+      const k = Math.exp(-p.drag * dt);
+      p.vx *= k; p.vy *= k; p.vz *= k;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+      if (p.grav > 0 && p.y < 0.03) { p.y = 0.03; p.vy *= -0.35; p.vx *= 0.6; p.vz *= 0.6; }
+      p.rot += p.spin * dt;
+      const t = p.age / p.life;
+      const alpha = p.a * Math.min(1, t / p.fadeIn) * (1 - t);
+      this.aPos.setXYZ(n, p.x, p.y, p.z);
+      this.aCol.setXYZW(n, p.r, p.g, p.b, alpha);
+      this.aDat.setXY(n, p.s0 + (p.s1 - p.s0) * t, p.rot);
+      L[n++] = p;
+    }
+    L.length = n;
+    this.mesh.geometry.instanceCount = n;
+    for (const a of [this.aPos, this.aCol, this.aDat]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+  }
+}
+
+export class FX {
+  constructor(scene, fires) {
+    this.scene = scene;
+    this.fires = fires;
+    this.glowTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(255,255,255,.75)'], [1, 'rgba(255,255,255,0)']]);
+    this.smoke = new Particles(900, smokeTexture(), false);
+    this.glow = new Particles(1600, this.glowTex, true);
+    scene.add(this.smoke.mesh, this.glow.mesh);
+
+    const tracerGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2);
+    this.tracers = Array.from({ length: 90 }, () => {
+      const m = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      m.visible = false; scene.add(m);
+      return { m, life: 0 };
+    });
+    this.ti = 0;
+
+    const holeMat = new THREE.MeshBasicMaterial({ map: bulletHoleTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+    const holeGeo = new THREE.PlaneGeometry(0.22, 0.22);
+    this.decals = Array.from({ length: 90 }, () => { const m = new THREE.Mesh(holeGeo, holeMat); m.visible = false; scene.add(m); return m; });
+    this.di = 0;
+
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0xd8a53a, metalness: 0.9, roughness: 0.3 });
+    const shellGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.055, 6);
+    this.shells = Array.from({ length: 30 }, () => { const m = new THREE.Mesh(shellGeo, shellMat); m.visible = false; scene.add(m); return { m, v: new THREE.Vector3(), life: 0 }; });
+    this.si = 0;
+
+    const chunkGeo = new THREE.TetrahedronGeometry(0.045);
+    const chunkMats = [0xaab3c2, 0x5d6572, 0x7a2a22].map((color) => new THREE.MeshStandardMaterial({ color, metalness: 0.85, roughness: 0.35, flatShading: true }));
+    this.chunks = Array.from({ length: 72 }, (_, i) => {
+      const m = new THREE.Mesh(chunkGeo, chunkMats[i % 3]);
+      m.visible = false; scene.add(m);
+      return { m, v: new THREE.Vector3(), w: new THREE.Vector3(), life: 0 };
+    });
+    this.ci = 0;
+
+    this.debris = [];
+    // fixed light pool: adding lights at runtime would recompile every shader
+    this.lights = Array.from({ length: 3 }, () => { const l = new THREE.PointLight(0xffffff, 0, 16, 1.8); scene.add(l); return { l, life: 0, max: 1, power: 0 }; });
+    this.emitT = 0;
+    this.ambientT = 0;
+    for (let i = 0; i < 160; i++) this.fireStep(0.07, i * 0.07);
+  }
+
+  flashLight(pos, color, power, time) {
+    const s = this.lights.reduce((a, b) => (a.life < b.life ? a : b));
+    s.l.position.copy(pos); s.l.color.set(color); s.power = power; s.life = s.max = time;
+  }
+
+  tracer(a, b, color, width = 0.012, life = 0.07) {
+    const t = this.tracers[this.ti++ % this.tracers.length];
+    const len = a.distanceTo(b);
+    if (len < 0.5) return;
+    t.m.position.copy(a).lerp(b, 0.5);
+    t.m.lookAt(b);
+    t.m.scale.set(width, width, len);
+    t.m.material.color.set(color).multiplyScalar(3);
+    t.life = t.max = life;
+    t.m.visible = true;
+  }
+
+  decal(point, normal) {
+    const m = this.decals[this.di++ % this.decals.length];
+    m.position.copy(point).addScaledVector(normal, 0.012);
+    m.lookAt(point.x + normal.x * 2, point.y + normal.y * 2, point.z + normal.z * 2);
+    m.rotateZ(rand(TAU));
+    m.scale.setScalar(rand(0.7, 1.3));
+    m.visible = true;
+  }
+
+  sparks(pos, normal, color, count = 8, speed = 5, size = 0.07) {
+    for (let i = 0; i < count; i++) {
+      this.glow.emit({
+        x: pos.x, y: pos.y, z: pos.z,
+        vx: normal.x * speed * rand(0.3, 1) + rand(-1, 1) * speed * 0.6,
+        vy: normal.y * speed * rand(0.3, 1) + rand(-0.4, 1) * speed * 0.6,
+        vz: normal.z * speed * rand(0.3, 1) + rand(-1, 1) * speed * 0.6,
+        life: rand(0.18, 0.5), s0: size * rand(0.6, 1.4), s1: 0.01, grav: 12, drag: 1.5,
+        r: color[0], g: color[1], b: color[2],
+      });
+    }
+  }
+
+  flash(pos, color, size, life = 0.1) {
+    this.glow.emit({ x: pos.x, y: pos.y, z: pos.z, life, s0: size, s1: size * 1.5, fadeIn: 0.01, r: color[0], g: color[1], b: color[2] });
+  }
+
+  dust(pos, normal, count = 3) {
+    for (let i = 0; i < count; i++) {
+      this.smoke.emit({
+        x: pos.x, y: pos.y, z: pos.z, vx: normal.x * rand(0.4, 1.6) + rand(-0.3, 0.3), vy: normal.y * rand(0.4, 1.6) + rand(0, 0.5), vz: normal.z * rand(0.4, 1.6) + rand(-0.3, 0.3),
+        life: rand(0.5, 1.1), s0: 0.12, s1: rand(0.6, 1.1), a: 0.55, drag: 2, r: 0.35, g: 0.27, b: 0.2,
+      });
+    }
+  }
+
+  impact(hit) {
+    this.sparks(hit.point, hit.normal, [4, 2.2, 0.7], 6, 4, 0.06);
+    this.dust(hit.point, hit.normal, 5);
+    this.decal(hit.point, hit.normal);
+  }
+
+  /** Flecks of armour knocked off a machine. */
+  chunk(pos, dir, count = 3, speed = 3.5) {
+    for (let i = 0; i < count; i++) {
+      const c = this.chunks[this.ci++ % this.chunks.length];
+      c.m.position.copy(pos);
+      c.m.scale.set(rand(0.5, 1.5), rand(0.3, 0.9), rand(0.5, 1.5));
+      c.v.set(dir.x * speed * rand(0.3, 1) + rand(-1.5, 1.5), dir.y * speed + rand(0.5, 2.8), dir.z * speed * rand(0.3, 1) + rand(-1.5, 1.5));
+      c.w.set(rand(-14, 14), rand(-14, 14), rand(-14, 14));
+      c.life = rand(1.2, 2.2); c.m.visible = true;
+    }
+  }
+
+  explosion(pos, scale = 1) {
+    this.flash(pos, [6, 3, 1], 3.5 * scale, 0.18);
+    this.flashLight(pos, 0xff7a2a, 120 * scale, 0.45);
+    for (let i = 0; i < 18 * scale; i++) {
+      this.glow.emit({
+        x: pos.x, y: pos.y, z: pos.z, vx: rand(-3, 3) * scale, vy: rand(-1, 4) * scale, vz: rand(-3, 3) * scale,
+        life: rand(0.25, 0.65), s0: 0.5 * scale, s1: rand(1, 2.2) * scale, drag: 4, r: 3, g: rand(0.7, 1.4), b: 0.15, a: 0.8,
+      });
+    }
+    for (let i = 0; i < 14 * scale; i++) {
+      this.smoke.emit({
+        x: pos.x + rand(-0.4, 0.4), y: pos.y, z: pos.z + rand(-0.4, 0.4), vx: rand(-2, 2) * scale, vy: rand(0.3, 2.5), vz: rand(-2, 2) * scale,
+        life: rand(1.2, 2.8), s0: 0.6 * scale, s1: rand(2.2, 3.8) * scale, a: 0.75, drag: 1.6, spin: rand(-0.6, 0.6), r: 0.07, g: 0.055, b: 0.05,
+      });
+    }
+    this.sparks(pos, { x: 0, y: 0.7, z: 0 }, [5, 2, 0.5], 40 * scale, 9 * scale, 0.1);
+  }
+
+  shell(pos, vel) {
+    const s = this.shells[this.si++ % this.shells.length];
+    s.m.position.copy(pos); s.v.copy(vel); s.life = 1.4; s.m.visible = true;
+  }
+
+  /** Turns meshes into tumbling rigid debris (robot death). */
+  shatter(parts, center, force) {
+    for (const obj of parts) {
+      this.scene.attach(obj);
+      const out = obj.getWorldPosition(new THREE.Vector3()).sub(center);
+      out.y += 0.3;
+      this.debris.push({
+        obj, life: rand(5, 7), floor: 0.14,
+        v: out.normalize().multiplyScalar(rand(1, 3.5)).addScaledVector(force, rand(1, 3.5)).add(new THREE.Vector3(0, rand(1, 3.5), 0)),
+        w: new THREE.Vector3(rand(-7, 7), rand(-7, 7), rand(-7, 7)),
+      });
+    }
+    while (this.debris.length > 120) this.scene.remove(this.debris.shift().obj);
+  }
+
+  fireStep(dt, preAge = 0) {
+    this.emitT += dt;
+    if (this.emitT < 0.065) return;
+    this.emitT = 0;
+    for (const [x, y, z, s] of this.fires) {
+      for (let i = 0; i < 2; i++) {
+        this.glow.emit({
+          x: x + rand(-0.45, 0.45) * s, y: y + rand(-0.1, 0.2), z: z + rand(-0.45, 0.45) * s, vx: rand(-0.2, 0.2), vy: rand(0.9, 2.1) * s, vz: rand(-0.2, 0.2),
+          life: rand(0.35, 0.8), s0: rand(0.5, 0.85) * s, s1: 0.08, fadeIn: 0.2, a: 0.5, r: 2.1, g: rand(0.36, 0.78), b: 0.05,
+        });
+      }
+      if (Math.random() < 0.12) this.glow.emit({ x, y: y + 0.5, z, vx: rand(-0.6, 0.8), vy: rand(1.5, 3.5), vz: rand(-0.6, 0.6), life: rand(1, 2.4), s0: 0.06, s1: 0.02, r: 5, g: 2, b: 0.4 });
+      if (Math.random() < 0.3) {
+        const age = preAge ? rand(0, 5) : 0, vx = rand(0.35, 0.9), vy = rand(1.1, 1.9);
+        this.smoke.emit({
+          x: x + vx * age, y: y + 1 + vy * age, z, vx, vy, vz: rand(-0.2, 0.2), age, life: rand(6, 9), s0: 0.8 * s, s1: rand(4.5, 7) * s,
+          a: 0.62, fadeIn: 0.12, spin: rand(-0.25, 0.25), r: 0.075, g: 0.055, b: 0.05,
+        });
+      }
+    }
+  }
+
+  ambient(dt, center) {
+    this.ambientT += dt;
+    if (this.ambientT < 0.05) return;
+    this.ambientT = 0;
+    this.glow.emit({ x: center.x + rand(-16, 16), y: rand(0.2, 7), z: center.z + rand(-16, 16), vx: rand(0.3, 1.2), vy: rand(-0.1, 0.45), vz: rand(-0.3, 0.3), life: rand(2, 4), s0: 0.035, s1: 0.02, fadeIn: 0.3, r: 3, g: 1.3, b: 0.4 });
+    if (Math.random() < 0.2) this.smoke.emit({ x: center.x + rand(-28, 28), y: rand(0.5, 2), z: center.z + rand(-28, 28), vx: rand(0.3, 0.9), life: rand(5, 8), s0: 3, s1: 7, a: 0.12, fadeIn: 0.4, r: 0.42, g: 0.27, b: 0.19 });
+  }
+
+  update(dt, center) {
+    this.fireStep(dt);
+    this.ambient(dt, center);
+    this.smoke.update(dt);
+    this.glow.update(dt);
+    for (const t of this.tracers) {
+      if (!t.m.visible) continue;
+      t.life -= dt;
+      t.m.material.opacity = Math.max(0, t.life / t.max);
+      if (t.life <= 0) t.m.visible = false;
+    }
+    for (const s of this.shells) {
+      if (!s.m.visible) continue;
+      s.life -= dt; s.v.y -= 9.8 * dt;
+      s.m.position.addScaledVector(s.v, dt);
+      s.m.rotation.x += dt * 14; s.m.rotation.z += dt * 9;
+      if (s.m.position.y < 0.02) { s.m.position.y = 0.02; s.v.multiplyScalar(0.4); s.v.y = Math.abs(s.v.y); }
+      if (s.life <= 0) s.m.visible = false;
+    }
+    for (const c of this.chunks) {
+      if (!c.m.visible) continue;
+      c.life -= dt; c.v.y -= 10 * dt;
+      c.m.position.addScaledVector(c.v, dt);
+      c.m.rotation.x += c.w.x * dt; c.m.rotation.y += c.w.y * dt; c.m.rotation.z += c.w.z * dt;
+      if (c.m.position.y < 0.03) { c.m.position.y = 0.03; c.v.y = Math.abs(c.v.y) * 0.35; c.v.x *= 0.6; c.v.z *= 0.6; c.w.multiplyScalar(0.5); }
+      if (c.life <= 0) c.m.visible = false;
+    }
+    this.debris = this.debris.filter((d) => {
+      d.life -= dt;
+      d.v.y -= 11 * dt;
+      d.obj.position.addScaledVector(d.v, dt);
+      d.obj.rotation.x += d.w.x * dt; d.obj.rotation.y += d.w.y * dt; d.obj.rotation.z += d.w.z * dt;
+      if (d.life > 1.2) {
+        if (d.obj.position.y < d.floor) {
+          d.obj.position.y = d.floor;
+          d.v.y = Math.abs(d.v.y) * 0.3; d.v.x *= 0.6; d.v.z *= 0.6; d.w.multiplyScalar(0.55);
+        }
+      } else { d.v.set(0, 0, 0); d.w.set(0, 0, 0); d.obj.position.y -= dt * 0.4; }
+      if (d.life <= 0) { this.scene.remove(d.obj); return false; }
+      return true;
+    });
+    for (const s of this.lights) {
+      s.life = Math.max(0, s.life - dt);
+      s.l.intensity = s.power * (s.life / s.max);
+    }
+  }
+
+  clear() {
+    for (const d of this.debris) this.scene.remove(d.obj);
+    this.debris.length = 0;
+    for (const m of this.decals) m.visible = false;
+    for (const c of this.chunks) c.m.visible = false;
+    for (const t of this.tracers) t.m.visible = false;
+  }
+}

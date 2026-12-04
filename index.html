@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>BITCOIN vs THE SINGULARITY</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23f7931a'/%3E%3Ctext x='32' y='46' font-size='40' font-weight='900' text-anchor='middle' fill='white' font-family='Arial'%3EB%3C/text%3E%3C/svg%3E" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="loading">FORGING THE LEDGER…</div>
+
+  <div id="hud" class="hidden">
+    <div id="vignette"></div>
+    <div id="tags"></div>
+    <div id="numbers"></div>
+    <div id="indicators"></div>
+    <div id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i><s></s></div>
+    <div id="popups"></div>
+    <div id="reload-prompt"></div>
+    <div id="topleft">
+      <canvas id="minimap" width="180" height="180"></canvas>
+      <div id="mission">
+        <div id="wave"></div>
+        <div id="objective"><label>OBJECTIVE</label><span id="objective-text"></span></div>
+      </div>
+    </div>
+    <div id="topcenter">
+      <canvas id="compass" width="720" height="52"></canvas>
+      <div id="corebar"><label>SINGULARITY CORE</label><div><i id="core-fill"></i></div></div>
+    </div>
+    <div id="topright">
+      <div id="tally"><label>SCORE</label><span id="score">0</span><label>KILLS</label><span id="kills">0</span></div>
+      <div id="feed"></div>
+    </div>
+    <div id="banner"><h2></h2><p></p></div>
+    <div id="toasts"></div>
+    <div id="health"><div class="icon">₿</div><div class="bar"><i id="hp-fill"></i></div><span id="hp-num">100</span></div>
+    <div id="ammo"><label id="ammo-name">HODL-47</label><div><span id="ammo-mag">30</span><em>/</em><span id="ammo-res">180</span></div></div>
+  </div>
+
+  <div id="title" class="screen hidden">
+    <div class="logo">
+      <h1><span class="btc">BITCOIN</span><span class="vs">vs</span><span class="sing">THE SINGULARITY</span></h1>
+      <p class="tag-line">THE LAST LEDGER STANDS</p>
+    </div>
+    <div class="bottom">
+      <button class="cta" id="deploy">CLICK TO DEPLOY</button>
+      <div class="controls" data-list="title"></div>
+    </div>
+  </div>
+
+  <div id="pause" class="screen hidden">
+    <h2>PAUSED</h2>
+    <button class="cta" id="resume">CLICK TO RESUME</button>
+    <div id="options">
+      <label for="sens">LOOK SENSITIVITY</label>
+      <input id="sens" type="range" min="0.2" max="3" step="0.05" />
+      <output id="sens-value"></output>
+    </div>
+    <div class="controls" data-list="pause"></div>
+    <button id="quit" class="ghost">ABANDON MISSION</button>
+  </div>
+
+  <div id="end" class="screen hidden">
+    <h2 id="end-title"></h2>
+    <p id="end-sub"></p>
+    <div class="stats">
+      <div><label>SCORE</label><span id="end-score"></span></div>
+      <div><label>KILLS</label><span id="end-kills"></span></div>
+      <div><label>HEADSHOTS</label><span id="end-heads"></span></div>
+      <div><label>WAVE</label><span id="end-wave"></span></div>
+    </div>
+    <button id="restart" class="cta">RESTART MISSION</button>
+  </div>
+
+  <div id="notice"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
