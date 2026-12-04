@@ -1,13 +1,24 @@
 /**
- * On-screen controls: a floating joystick on the left half, drag-to-look on the right,
- * an Xbox-style diamond (A jump, B crouch, X reload, Y sprint), FIRE and AIM.
- * Modelled on the touch layer of Mall of the Dead.
+ * On-screen controls, laid out like the default two-thumb scheme of Call of Duty: Mobile
+ * and PUBG Mobile. Left: a floating joystick (push fully forward to sprint) and a second
+ * fire button above it. Right: drag anywhere to look, a large fire button that also aims
+ * while dragged, the scope toggle beside it, jump and crouch / slide on the edge, reload
+ * along the bottom. Pause and mute sit top right.
  */
 const media = (q) => !!window.matchMedia?.(q).matches;
 export const IS_HANDHELD = media('(hover: none) and (pointer: coarse)');
 const RADIUS = 52;
 
-const face = (id, letter, label) => `<div class="tbtn face f-${id}" data-b="${id}"><b>${letter}</b><span>${label}</span></div>`;
+const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const line = (d, width) => `<path d="${d}" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const ICONS = {
+  fire: svg('<path d="M12 2c2.4 2.2 3.2 5 3.2 8v7H8.8v-7c0-3 .8-5.8 3.2-8zM8.8 19h6.4v3H8.8z"/>'),
+  scope: svg(`<circle cx="12" cy="12" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="1.3"/>${line('M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6', 1.8)}`),
+  jump: svg(line('M5 12l7-7 7 7M5 19l7-7 7 7', 2.4)),
+  crouch: svg(line('M5 5l7 7 7-7M5 12l7 7 7-7', 2.4)),
+  reload: svg(line('M19 10a7.3 7.3 0 0 0-13.2-2M5 14a7.3 7.3 0 0 0 13.2 2M5.4 3.5v4.8h4.8M18.6 20.5v-4.8h-4.8', 2.2)),
+};
+const button = (id, cls, label, icon) => `<div class="tbtn ${cls}" data-b="${id}" aria-label="${label}">${icon}</div>`;
 
 export class TouchControls {
   constructor({ force = false, onFirstTouch = () => {}, onPause = () => {}, onMute = () => {}, onActive = () => {} } = {}) {
@@ -21,9 +32,9 @@ export class TouchControls {
       <div class="zone look"></div><div class="zone move"></div>
       <div class="stick"><i></i></div>
       <div class="hint">DRAG TO MOVE<br><small>push fully forward to sprint</small></div>
-      <div class="tbtn fire" data-b="fire"><svg viewBox="0 0 24 24"><path d="M12 2c2.4 2.2 3.2 5 3.2 8v7H8.800v-7c0-3 .8-5.800 3.200-8zM8.800 19h6.400v3H8.800z"/></svg><span>FIRE</span></div>
-      <div class="tbtn aim" data-b="aim"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.500" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v7M12 16v7M1 12h7M16 12h7" stroke="currentColor" stroke-width="2"/></svg><span>AIM</span></div>
-      ${face('y', 'Y', 'SPRINT')}${face('x', 'X', 'RELOAD')}${face('b', 'B', 'SLIDE')}${face('a', 'A', 'JUMP')}
+      ${button('fire', 'fire lfire', 'Fire', ICONS.fire)}${button('fire', 'fire rfire', 'Fire and look', ICONS.fire)}
+      ${button('aim', 'aim', 'Scope', ICONS.scope)}${button('a', 'jump', 'Jump', ICONS.jump)}
+      ${button('b', 'crouch', 'Crouch or slide', ICONS.crouch)}${button('x', 'reload', 'Reload', ICONS.reload)}
       <div class="tbtn small mute" data-b="mute">♪</div>
       <div class="tbtn small pause" data-b="pause">II</div>`;
     document.body.appendChild(root);
@@ -60,6 +71,8 @@ export class TouchControls {
       const id = btn?.dataset.b;
       if (id && actions[id]) return; // these act on release, like normal buttons
       const p = { x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY, role: id || (e.target.classList.contains('move') ? 'move' : 'look'), el: btn };
+      // dragging turns the view from open space, the scope and the right fire button only
+      p.looks = p.role === 'look' || p.role === 'aim' || !!btn?.classList.contains('rfire');
       if (p.role === 'move') {
         if (this.stickId !== null) return;
         this.stickId = e.pointerId;
@@ -71,7 +84,6 @@ export class TouchControls {
         btn.classList.add('down');
         if (id === 'aim') this.ads = !this.ads;
         else this.tapped.add(id);
-        if (id === 'y') this.ads = false;
         this.paint();
       }
       this.pointers.set(e.pointerId, p);
@@ -82,7 +94,7 @@ export class TouchControls {
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX; p.y = e.clientY;
       if (p.role === 'move') this.drag(p);
-      else if (p.role === 'look' || p.role === 'fire' || p.role === 'aim') { this.dx += dx; this.dy += dy; }
+      else if (p.looks) { this.dx += dx; this.dy += dy; }
     });
     const end = (e) => {
       const p = this.pointers.get(e.pointerId);
@@ -154,10 +166,8 @@ export class TouchControls {
     this.paint();
   }
 
-  paint(sprintOn = this.sprintShown) {
-    this.sprintShown = !!sprintOn;
+  paint() {
     this.root.querySelector('.aim').classList.toggle('lit', this.ads);
-    this.root.querySelector('.f-y').classList.toggle('lit', this.sprintShown);
   }
 
   held(id) {
