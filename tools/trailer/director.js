@@ -1,0 +1,571 @@
+/*
+ * Trailer director. make_trailer.cjs injects this into the game page (?shot=trailer) after boot.
+ *
+ * The page's requestAnimationFrame is replaced by a manual stepper (see make_trailer.cjs), and
+ * here timers and CSS animations are moved onto the same virtual clock. Every frame is then
+ * exactly 1/30 s of game time however long the software renderer takes, so HUD banners, the
+ * kill feed and toasts play at true speed in the footage.
+ *
+ * Each shot stages the fight, then drives either a cinematic camera (no HUD, no gun) or the
+ * player itself (a simple aim bot over the real first-person view and HUD).
+ */
+(() => {
+  const G = window.__game, g = G.raw, input = G.input.raw;
+  const V3 = g.player.pos.constructor;
+  const cam = g.camera;
+  const Euler = cam.rotation.constructor;
+  const FPS = 30, DT = 1 / FPS;
+
+  /* ───────────── virtual clock ───────────── */
+
+  let vnow = 0; // ms
+  const timers = [];
+  let nextId = 1;
+  window.setTimeout = (fn, ms = 0, ...args) => { const id = nextId++; timers.push({ id, at: vnow + (+ms || 0), fn, args }); return id; };
+  window.clearTimeout = (id) => { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); };
+  const runTimers = () => {
+    timers.sort((a, b) => a.at - b.at);
+    while (timers.length && timers[0].at <= vnow) {
+      const t = timers.shift();
+      try { if (typeof t.fn === 'function') t.fn(...t.args); } catch (e) { console.error(e); }
+    }
+  };
+  const born = new WeakMap();
+  const syncAnimations = () => {
+    for (const a of document.getAnimations()) {
+      if (!born.has(a)) born.set(a, vnow);
+      a.pause();
+      a.currentTime = vnow - born.get(a);
+    }
+  };
+
+  /* ───────────── helpers ───────────── */
+
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const ease = (k) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
+  const mix3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const damp = (a, b, rate, dt) => lerp(a, b, 1 - Math.exp(-rate * dt));
+
+  const place = (actor, x, z, yaw) => { actor.pos.set(x, 0, z); actor.vel.set(0, 0, 0); if (yaw !== undefined) actor.yaw = yaw; };
+  const spawn = (type, x, z, opts = {}) => {
+    const e = g.spawnEnemy(type, new V3(x, 0, z));
+    e.spawnT = 0;
+    if (opts.yaw !== undefined) e.yaw = opts.yaw;
+    if (opts.hp) e.hp = opts.hp;
+    e.sync(0);
+    return e;
+  };
+  const squad = (spots, yaw = Math.PI) => g.teammates.forEach((t, i) => { if (spots[i]) place(t, spots[i][0], spots[i][1], yaw); });
+  const hideSquad = () => g.teammates.forEach((t) => { t.posed = true; t.pos.set(0, -50, 400); t.model.root.position.copy(t.pos); });
+  /** Keeps the squad where it was placed (it still turns and fires), for shots framed round it. */
+  const holdSquad = () => g.teammates.forEach((t) => {
+    const nav = t.navigate;
+    t.navigate = function (game, goal, speed, dt, replan) { return nav.call(this, game, null, speed, dt, replan); };
+  });
+  /** Formation slots off to the sides, so first-person shots keep a clear line of fire. */
+  const wideSlots = () => g.teammates.forEach((t, i) => { t.def = { ...t.def, slot: [[-3.4, 2.6], [3.6, 3.2], [4.8, 0.2]][i] }; });
+  /** Faces the player towards a point; the aim bot then keeps it there. */
+  const face = (x, y, z) => {
+    const p = g.player, eye = p.eyePos();
+    p.yaw = Math.atan2(-(x - eye.x), -(z - eye.z));
+    p.pitch = Math.atan2(y - eye.y, Math.hypot(x - eye.x, z - eye.z));
+  };
+  const lookFrom = (from, to, fov = 50, roll = 0) => {
+    cam.position.set(...from);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(new V3(...to));
+    if (roll) cam.rotateZ(roll);
+    cam.fov = fov;
+  };
+  const blank = () => ({
+    forward: 0, strafe: 0, sprint: false, sprintToggle: false, crouch: false, crouchPressed: false, crouchToggle: false,
+    jump: false, reload: false, fire: false, firePressed: false, ads: false, lookX: 0, lookY: 0, padX: 0, padY: 0,
+  });
+
+  /** Aim bot: turns towards the nearest visible machine's head (or the core) and fires once on target. */
+  const bot = { target: null, hold: 0 };
+  function aim(dt, { rate = 9, cone = 0.035, core = false, head = true, ads = false, pick = null } = {}) {
+    const p = g.player, eye = p.eyePos();
+    const visible = (e) => e.alive && e.spawnT <= 0 && g.world.collision.visible(eye, e.center());
+    if (core) bot.target = g.core.alive ? g.core : null;
+    else if (!bot.target || !bot.target.alive || bot.target === g.core || !visible(bot.target)) {
+      const fwd = p.forward();
+      let best = null, score = Infinity;
+      for (const e of (pick ? pick() : g.enemies)) {
+        if (!visible(e)) continue;
+        const to = e.center().sub(eye), d = to.length();
+        const s = d * 0.25 + Math.acos(clamp(to.dot(fwd) / d, -1, 1)) * 12;
+        if (s < score) { score = s; best = e; }
+      }
+      bot.target = best;
+      bot.hold = 0.12; // a beat to swing onto the new target before firing
+    }
+    const t = bot.target;
+    if (!t) return { fire: false };
+    let at;
+    if (t === g.core) at = g.core.aimPoint.clone().add(new V3(Math.sin(g.time * 3.1) * 0.35, Math.sin(g.time * 2.3) * 0.3, 0));
+    else at = new V3(t.pos.x, t.pos.y + (head ? 1.98 : 1.45) * t.T.scale, t.pos.z);
+    const yaw = Math.atan2(-(at.x - eye.x), -(at.z - eye.z));
+    const pitch = Math.atan2(at.y - eye.y, Math.hypot(at.x - eye.x, at.z - eye.z));
+    const ey = wrap(yaw - p.aimYaw), ep = pitch - p.aimPitch;
+    const k = 1 - Math.exp(-rate * dt);
+    p.yaw += ey * k;
+    p.pitch = clamp(p.pitch + ep * k, -1.4, 1.4);
+    bot.hold -= dt;
+    return { fire: bot.hold <= 0 && Math.hypot(ey, ep) < cone, ads };
+  }
+
+  /* ───────────── shots ───────────── */
+
+  const SHOTS = {
+    /** Dusk over Genesis Row; machines walk out of the haze towards camera. */
+    opening: {
+      cine: true, decrypt: 24,
+      setup() {
+        hideSquad();
+        g.phase = 'intermission'; g.timer = 1e9; g.wave = 0;
+        place(g.player, 0, 60);
+        for (const [x, z] of [[-5, 9], [4.5, 7], [-1.5, 3], [7.5, 12], [-8.5, 13]]) {
+          const e = spawn('grunt', x, z, { yaw: 0 });
+          e.think = function () { this.mode = 'advance'; this.goal = new V3(this.pos.x * 0.4, 0, 60); this.target = null; this.los = false; };
+        }
+        return 0.4;
+      },
+      camera(t, k) { lookFrom(mix3([-2.6, 0.9, 47.5], [-1.2, 2.5, 41.5], ease(k)), mix3([0, 6.4, 0], [0, 5.2, 0], ease(k)), 52); },
+    },
+
+    /** Slow push on the shielded quantum core. */
+    core: {
+      cine: true, decrypt: 41,
+      setup() {
+        hideSquad();
+        g.phase = 'intermission'; g.timer = 1e9; g.wave = 0;
+        place(g.player, 0, 60);
+        return 2.5;
+      },
+      camera(t, k) { lookFrom(mix3([8.2, 1.8, 15.5], [5.0, 3.3, 10.8], ease(k)), [0, 4.4, 0], lerp(46, 40, k), -0.03); },
+    },
+
+    /** The squad lines up, the vortex behind them. */
+    squad: {
+      cine: true, decrypt: 41,
+      setup() {
+        g.phase = 'intermission'; g.timer = 1e9; g.wave = 0;
+        place(g.player, 0, 60);
+        g.teammates.forEach((t, i) => {
+          place(t, [-1.75, 0, 1.75][i], [33.8, 33.2, 33.8][i], [0.3, 0, -0.3][i]);
+          t.posed = true; t.phase = 0.9 + i; t.amount = i === 1 ? 0 : 0.35;
+        });
+        return 0.3;
+      },
+      camera(t, k) { lookFrom(mix3([0.15, 0.5, 39.0], [0, 0.68, 37.5], ease(k)), mix3([0, 1.3, 33], [0, 1.15, 33], k), 40); },
+    },
+
+    /** WAVE 1 lands: first contact down Genesis Row. */
+    wave1: {
+      fps: true, decrypt: 26,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(1); g.queue = [];
+        place(g.player, 0, 35.5); face(0, 1.6, 20);
+        squad([[-2.6, 34], [2.6, 33.5], [3.6, 36.8]]);
+        for (const [x, z] of [[-3, 21], [2.5, 19], [6, 24], [-6.5, 18], [0.5, 14]]) spawn('grunt', x, z);
+        return 0;
+      },
+      command(t, dt) { return { ...aim(dt, { rate: 7 }), strafe: Math.sin(t * 1.4) * 0.5 }; },
+    },
+
+    /** A Sentinel strides in, low angle. */
+    sentinel: {
+      cine: true, decrypt: 30,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(3); g.queue = []; g.removePickups(() => true);
+        place(g.player, 0, 37.5);
+        squad([[-2.2, 33.5], [2.4, 34.2], [0.4, 35.6]]);
+        this.e = spawn('sentinel', 1.2, 21.5, { yaw: 0, hp: 9000 });
+        g.teammates.forEach((t) => { t.findTarget = () => null; });
+        return 0.25;
+      },
+      camera(t, k) {
+        const e = this.e;
+        this.c = this.c || [e.pos.x - 2.9, 0.32, e.pos.z + 4.6];
+        const goal = [e.pos.x - 2.9, 0.32, e.pos.z + 4.6 - k * 0.6];
+        this.c = mix3(this.c, goal, 0.25);
+        lookFrom(this.c, [e.pos.x, 1.95, e.pos.z], 44);
+      },
+    },
+
+    /** Over the shoulder of HODL as the squad opens up. */
+    squadfire: {
+      cine: true, decrypt: 30,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(2); g.queue = [];
+        place(g.player, -0.5, 38); g.player.yaw = 0;
+        squad([[-2.4, 35], [1.8, 34.6], [3.4, 37]], Math.PI);
+        for (const [x, z] of [[-4, 21], [1, 19], [5, 23], [-1, 16], [7, 18], [-7, 15]]) spawn('grunt', x, z);
+        return 1.1;
+      },
+      camera(t, k, dt) {
+        const m = g.teammates[1];
+        this.yaw = this.yaw === undefined ? m.yaw : damp(this.yaw, m.yaw, 3, dt);
+        const f = [Math.sin(this.yaw), Math.cos(this.yaw)], r = [Math.cos(this.yaw), -Math.sin(this.yaw)];
+        const from = [m.pos.x - f[0] * 2.8 - r[0] * 1.15, 1.55, m.pos.z - f[1] * 2.8 - r[1] * 1.15];
+        lookFrom(from, [m.pos.x + f[0] * 12 - r[0] * 1.6, 1.15, m.pos.z + f[1] * 12 - r[1] * 1.6], 50);
+      },
+    },
+
+    /** Down the sights: headshots and the kill feed. */
+    kill: {
+      fps: true, decrypt: 33,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(2); g.queue = [];
+        place(g.player, -1, 31); face(0, 1.8, 15);
+        squad([[-3.4, 30], [2.2, 29.5], [1.2, 33]]);
+        for (const [x, z] of [[-2, 17.5], [3, 15.5], [0, 12.5], [-5, 13]]) spawn('grunt', x, z);
+        return 0.15;
+      },
+      command(t, dt) { return aim(dt, { rate: 11, cone: 0.02, ads: true }); },
+    },
+
+    /** Phase Drones glitch across the street. */
+    phase: {
+      cine: true, decrypt: 38,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(3); g.queue = []; g.removePickups(() => true);
+        place(g.player, 0, 33.5);
+        squad([[-2.2, 30.5], [2.2, 31], [3.2, 34]]);
+        this.d = spawn('phase', -2.5, 17, { hp: 9000 });
+        this.d2 = spawn('phase', 3.5, 14.5, { hp: 9000 });
+        this.d.phaseT = 99; this.d2.phaseT = 99;
+        return 0.5;
+      },
+      before(t) {
+        for (const [at, d] of [[0.45, this.d], [1.5, this.d], [1.0, this.d2]]) {
+          if (t >= at && t - DT < at) d.phaseJump(g);
+        }
+      },
+      camera(t, k, dt) {
+        const c = this.d.center();
+        const goal = [c.x + 5.2, 1.5, c.z + 3.6];
+        this.p = this.p ? mix3(this.p, goal, 1 - Math.exp(-5 * dt)) : goal;
+        this.l = this.l ? mix3(this.l, [c.x, c.y, c.z], 1 - Math.exp(-8 * dt)) : [c.x, c.y, c.z];
+        lookFrom(this.p, this.l, 46);
+      },
+    },
+
+    /** Quantum Overcharge: shredding a wave. */
+    overcharge: {
+      fps: true, decrypt: 36,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(3); g.queue = []; g.removePickups(() => true);
+        g.setOvercharge(true);
+        place(g.player, 0, 27); face(0, 1.6, 12);
+        squad([[-2.8, 26], [2.6, 25.5], [3.2, 29]]);
+        for (const [x, z, type] of [[-3, 14, 'grunt'], [2, 12.5, 'phase'], [5, 16, 'grunt'], [-6, 15.5, 'grunt'], [0.5, 9, 'grunt'], [-2, 10, 'phase']]) spawn(type, x, z);
+        return 0.1;
+      },
+      command(t, dt) { return { ...aim(dt, { rate: 12, cone: 0.05 }), strafe: Math.sin(t * 2) * 0.4 }; },
+    },
+
+    /** A wide arc round the squad holding East Block. */
+    orbit: {
+      cine: true, decrypt: 45,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(4); g.queue = [];
+        place(g.player, 22, 0, -Math.PI / 2); g.player.yaw = -Math.PI / 2;
+        squad([[24, -2.4], [25, 2.2], [22.5, 3.2]], Math.PI / 2);
+        this.foes = [[34, -3, 'grunt'], [36, 2, 'grunt'], [31.5, 4.5, 'grunt'], [38, -1, 'grunt'], [40, 1.5, 'sentinel'], [33, -6, 'phase']].map(([x, z, type]) => spawn(type, x, z));
+        return 0.9;
+      },
+      before(t) {
+        const e = this.foes[0];
+        if (t >= 1.0 && t - DT < 1.0 && e.alive) {
+          g.fx.explosion(e.center(), 1.6);
+          g.audio.play('explosion', e.pos, 1);
+          g.damageEnemy(e, 9999, { point: e.center(), dir: new V3(1, 0.2, 0).normalize(), source: g.teammates[0] });
+        }
+      },
+      camera(t, k) {
+        const a = lerp(2.25, 1.05, ease(k)), r = 7.2;
+        lookFrom([23.5 + Math.cos(a) * r, lerp(2.6, 1.9, k), Math.sin(a) * r], [28, 1.3, 0.3], 50);
+      },
+    },
+
+    /** Ledger West with the decryption past 85%. */
+    decrypt: {
+      fps: true, decrypt: [85, 89],
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(4); g.queue = [];
+        place(g.player, -17, 0.5); face(-30, 1.6, 0);
+        squad([[-15.5, -2.5], [-15, 2.8], [-13, 0.5]], -Math.PI / 2);
+        for (const [x, z, type] of [[-31, -3, 'grunt'], [-33, 3, 'grunt'], [-29, 5, 'phase'], [-35.5, 0, 'grunt'], [-38, -2, 'sentinel']]) spawn(type, x, z);
+        return 0.2;
+      },
+      command(t, dt) { return { ...aim(dt, { rate: 8 }), strafe: Math.sin(t * 1.2) * 0.6 }; },
+    },
+
+    /** WAVE 5 at the Core Gate: drop a Sentinel. */
+    sentkill: {
+      fps: true, decrypt: 62,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(5); g.queue = [];
+        place(g.player, 0, 25); face(0.5, 2.4, 12);
+        squad([[-2.8, 24], [2.6, 23.5], [3.4, 27]]);
+        this.s = spawn('sentinel', 0.6, 12.5, { hp: 480 });
+        spawn('grunt', -4, 11); spawn('grunt', 4.5, 10);
+        g.teammates.forEach((t) => { t.findTarget = () => null; });
+        return 0;
+      },
+      command(t, dt) { return aim(dt, { rate: 10, cone: 0.06, head: false, ads: true, pick: () => (this.s.alive ? [this.s] : g.enemies) }); },
+    },
+
+    /** Tracking the squad as it pushes on the core. */
+    charge: {
+      cine: true, decrypt: 64,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(5); g.queue = [];
+        place(g.player, 0, 41); g.player.yaw = 0;
+        squad([[-2.2, 43], [2.2, 43], [0.5, 44.5]], Math.PI);
+        g.teammates.forEach((t) => { t.findTarget = () => null; });
+        return 1.4;
+      },
+      command() { return { forward: 1 }; },
+      camera(t, k) {
+        const p = g.player.pos;
+        lookFrom([p.x + 6.4, 1.05, p.z + 1.4], [p.x - 0.4, 1.1, p.z - 5.2], 48);
+      },
+    },
+
+    /** Sprint, slide, fire. */
+    slide: {
+      fps: true, decrypt: 68,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(5); g.queue = [];
+        place(g.player, 0, 31); g.player.yaw = 0; g.player.pitch = 0.02;
+        squad([[-2.8, 33], [2.6, 33.5], [3.4, 35]]);
+        for (const [x, z, type] of [[-3.5, 14, 'grunt'], [3.5, 12.5, 'phase'], [0, 10, 'grunt'], [6, 15, 'grunt']]) spawn(type, x, z);
+        return 0;
+      },
+      command(t, dt) {
+        if (t < 0.55) return { forward: 1, sprint: true };
+        if (t < 0.62) return { forward: 1, sprint: true, crouch: true, crouchPressed: true };
+        if (t < 1.1) return { forward: 1, crouch: true, ...aim(dt, { rate: 9, cone: 0.06 }) };
+        return { ...aim(dt, { rate: 10, cone: 0.05 }), strafe: 0.4 };
+      },
+    },
+
+    /** The quantum shield gives way. */
+    shield: {
+      cine: true, decrypt: 70,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(5); g.queue = [];
+        place(g.player, 0, 30);
+        squad([[-3.4, 14.5], [3.8, 12], [1.2, 16.5]]);
+        holdSquad();
+        g.teammates.forEach((t) => { t.findTarget = () => null; });
+        return 0.4;
+      },
+      before(t) {
+        if (t >= 0.62 && t - DT < 0.62) {
+          g.startCorePhase();
+          g.spawnT = 1e9;
+          g.fx.explosion(g.core.aimPoint, 3.2);
+          g.teammates.forEach((t) => { delete t.findTarget; });
+        }
+      },
+      camera(t, k) { lookFrom(mix3([-9.5, 1.1, 15.5], [-7.6, 1.5, 12.6], ease(k)), [0, 4.6, 0], 52, 0.02); },
+    },
+
+    /** QUANTUM SHIELD DOWN: light up the core. */
+    corefps: {
+      fps: true, decrypt: [72, 66],
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(6); g.spawnT = 1e9;
+        g.core.shieldPower = 0;
+        place(g.player, 1.2, 17); face(0, 4.7, 0);
+        squad([[-3.4, 14.5], [4, 12], [4.6, 16.5]]);
+        spawn('grunt', -7, 6); spawn('phase', 6.5, 4);
+        g.setOvercharge(true);
+        return 0;
+      },
+      command(t, dt) { return { ...aim(dt, { core: true, rate: 8, cone: 0.08 }), strafe: Math.sin(t * 1.1) * 0.5 }; },
+      after() { g.core.hp = Math.max(g.core.hp, g.core.maxHp * 0.62); },
+    },
+
+    /** Orbit the dying core, the whole squad firing. */
+    coreorbit: {
+      cine: true, decrypt: 58,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(6); g.spawnT = 1e9;
+        g.core.shieldPower = 0; g.core.hp = g.core.maxHp * 0.55;
+        place(g.player, 0, 18);
+        squad([[-6, 9.5], [7, 8], [2.5, 12.5]]);
+        holdSquad();
+        spawn('grunt', -9, -6); spawn('phase', 8, -7); spawn('grunt', 10, 3);
+        return 1.2;
+      },
+      before(t) {
+        if (Math.floor(t / 0.9) !== Math.floor((t - DT) / 0.9)) {
+          const a = Math.random() * Math.PI * 2;
+          const at = g.core.aimPoint.clone().add(new V3(Math.cos(a) * 2.2, Math.random() * 2 - 1, Math.sin(a) * 2.2));
+          g.fx.explosion(at, 0.9 + Math.random() * 0.6);
+          g.audio.play('explosion', at, 0.7);
+        }
+      },
+      after() { g.core.hp = Math.max(g.core.hp, g.core.maxHp * 0.3); },
+      camera(t, k) {
+        const a = lerp(1.15, 2.95, ease(k)), r = lerp(13.5, 11.5, k);
+        lookFrom([Math.cos(a) * r, lerp(1.6, 4.6, k), Math.sin(a) * r], [0, 4.2, 0], 50);
+      },
+    },
+
+    /** Low angle past SATOSHI, firing up at the core. */
+    corelow: {
+      cine: true, decrypt: 52,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(6); g.spawnT = 1e9;
+        g.core.shieldPower = 0; g.core.hp = g.core.maxHp * 0.2;
+        place(g.player, 0, 22);
+        squad([[1.5, 10.6], [-4.5, 9], [5.2, 12.5]]);
+        holdSquad();
+        g.teammates.forEach((t) => { t.findTarget = () => g.core; });
+        return 0.6;
+      },
+      after() { g.core.hp = Math.max(g.core.hp, g.core.maxHp * 0.12); },
+      camera(t, k) { lookFrom(mix3([2.9, 0.42, 14.2], [2.5, 0.5, 13.2], ease(k)), [0.2, 4.6, 0], 40, -0.04); },
+    },
+
+    /** The killing burst: the core goes up. */
+    coredeath: {
+      fps: true, decrypt: 47,
+      setup() {
+        if (this.fps) wideSlots();
+        G.skipToWave(6); g.spawnT = 1e9;
+        g.core.shieldPower = 0; g.core.hp = g.core.maxHp * 0.05;
+        // the shield-down banner and callout belong to the earlier shot
+        g.hud.bannerT = 0; document.getElementById('banner').classList.remove('show');
+        document.getElementById('toasts').innerHTML = '';
+        place(g.player, 0.6, 14.5); face(0, 4.7, 0);
+        squad([[-3.2, 12.5], [3.6, 10.5], [3.8, 15]]);
+        g.setOvercharge(true);
+        return 0;
+      },
+      command(t, dt) {
+        if (g.core.alive) return aim(dt, { core: true, rate: 8, cone: 0.1 });
+        // drink it in
+        const p = g.player;
+        p.pitch = damp(p.pitch, 0.42, 1.5, dt);
+        return {};
+      },
+      before(t) { if (t >= 1.0 && g.core.alive) { g.core.hp = 0; g.winSequence(); } },
+    },
+  };
+
+  /* ───────────── hooks ───────────── */
+
+  let shot = null, t = 0, k = 0, frames = 1, recording = false;
+  const sfx = [];
+  const listener = () => {
+    if (shot && shot.cine) {
+      const e = new Euler().setFromQuaternion(cam.quaternion, 'YXZ');
+      return { x: cam.position.x, z: cam.position.z, yaw: e.y };
+    }
+    const p = g.player;
+    return { x: p.pos.x, z: p.pos.z, yaw: p.yaw };
+  };
+  g.audio.play = (name, pos = null, vol = 1) => {
+    if (!recording) return;
+    let pan = 0;
+    if (pos) {
+      const L = listener();
+      const dx = pos.x - L.x, dz = pos.z - L.z, d = Math.hypot(dx, dz);
+      vol *= 1 / (1 + (d / 11) ** 1.6);
+      if (d > 0.5) pan = clamp((dx * Math.cos(L.yaw) - dz * Math.sin(L.yaw)) / d, -1, 1) * 0.8;
+    }
+    sfx.push([+t.toFixed(4), name, +vol.toFixed(4), +pan.toFixed(3)]);
+  };
+  g.onEnd = () => {};
+  g.updateWaves = () => {}; // waves are staged by hand
+  g.teammates.forEach((m) => { m.damage = () => {}; }); // nobody goes down mid-shot
+
+  input.command = (dt) => {
+    let c = blank();
+    if (dt > 0 && shot && shot.command) {
+      const over = shot.command(t, dt) || {};
+      c = Object.assign(c, over);
+      c.firePressed = !!c.fire && !bot.firing;
+      bot.firing = !!c.fire;
+    }
+    input.state = c;
+    return c;
+  };
+  const update = g.update.bind(g);
+  g.update = (dt, cmd) => {
+    if (dt > 0) {
+      if (shot && shot.before) shot.before(t, dt);
+      // short shots shouldn't spend their time on a reload
+      if (shot && shot.fps && g.player.ammo < 6 && !g.player.reloading) g.player.ammo = g.player.magSize;
+      update(dt, cmd);
+      if (shot && shot.after) shot.after(t, dt);
+      if (shot) {
+        const d = shot.decrypt ?? 30;
+        g.decrypt = Array.isArray(d) ? lerp(d[0], d[1], k) : d;
+        if (g.phase === 'wave') {
+          const n = Math.max(1, g.enemies.length);
+          g.hud.objective(`STOP THE QUANTUM DECRYPTION — ${n} ${n === 1 ? 'machine' : 'machines'} remaining`);
+        }
+      }
+    }
+    if (shot && shot.camera) {
+      shot.camera(t, k, dt);
+      cam.updateProjectionMatrix();
+      cam.updateMatrixWorld();
+    }
+  };
+
+  const advance = () => {
+    G.tick(DT);
+    vnow += 1000 / FPS;
+    runTimers();
+  };
+
+  window.__trailer = {
+    shots: Object.keys(SHOTS),
+    /** Stages a shot and runs its warm-up without rendering. */
+    setup(name, count) {
+      shot = SHOTS[name];
+      frames = count;
+      const warm = shot.setup() || 0;
+      document.getElementById('hud').style.visibility = shot.cine ? 'hidden' : 'visible';
+      g.viewmodel.scene.visible = !shot.cine;
+      const n = Math.max(1, Math.round(warm * FPS));
+      for (let i = 0; i < n; i++) { t = (i - n) * DT; k = 0; advance(); }
+      t = 0; k = 0;
+      recording = true;
+      bot.target = null;
+    },
+    /** Moves to frame i (simulating any frames skipped) and draws it. */
+    frame(i, last) {
+      while (Math.round(t * FPS) < i) { advance(); t += DT; k = frames > 1 ? clamp(t / ((frames - 1) * DT), 0, 1) : 0; }
+      window.__step(0); // draw without advancing time
+      syncAnimations();
+      return last ? sfx : null;
+    },
+  };
+})();

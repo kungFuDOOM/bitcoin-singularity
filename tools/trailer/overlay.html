@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Trailer overlay</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;0,900;1,900&display=block" />
+<!--
+  Titles, flashes and the end card, drawn over the footage. make_trailer.cjs calls
+  window.setup(cues) once, then window.draw(t) per frame and screenshots with a transparent
+  background. Everything is a pure function of t, so any frame can be drawn on its own.
+-->
+<style>
+  :root { --orange: #f7931a; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+  body { font-family: "Barlow Condensed", "Inter Display", "Liberation Sans", sans-serif; color: #fff; }
+  .layer { position: absolute; inset: 0; opacity: 0; }
+
+  /* cold open captions */
+  .cap { display: grid; place-items: center; padding-top: 520px; }
+  .cap p { font-weight: 900; font-size: 64px; letter-spacing: .32em; text-align: center; padding-left: .32em; white-space: nowrap; }
+  #q p { color: #d9fbff; text-shadow: 0 0 18px #22d3ff, 0 0 44px #7a3cff, 3px 0 0 rgba(150, 60, 255, .75), -3px 0 0 rgba(0, 220, 255, .55), 0 3px 10px #000; }
+  #q { background: linear-gradient(180deg, transparent 45%, rgba(10, 4, 26, .55) 62%, transparent 80%); }
+  #crack p { color: #ffe2b0; text-shadow: 0 0 26px rgba(247, 147, 26, .7), 0 3px 10px #000; }
+  #crack p b { color: var(--orange); }
+  #crack { background: linear-gradient(180deg, transparent 45%, rgba(20, 8, 2, .5) 62%, transparent 80%); }
+  #hold p { font-size: 88px; letter-spacing: .28em; text-shadow: 0 0 30px rgba(247, 147, 26, .55), 0 4px 12px #000; }
+  #hold { background: linear-gradient(180deg, transparent 45%, rgba(20, 8, 2, .45) 62%, transparent 80%); }
+
+  /* montage kickers, lower left */
+  .kick { padding: 0 0 210px 150px; display: flex; flex-direction: column; justify-content: flex-end; }
+  .kick h3 { font-size: 110px; font-weight: 900; font-style: italic; letter-spacing: .04em; line-height: .95; text-transform: uppercase; text-shadow: 0 6px 0 rgba(0, 0, 0, .5), 0 0 40px rgba(0, 0, 0, .6); }
+  .kick h3 em { font-style: italic; color: var(--orange); }
+  .kick i { display: block; height: 8px; width: 520px; margin-top: 18px; background: linear-gradient(90deg, var(--orange), rgba(247, 147, 26, 0)); transform-origin: left; }
+  .kick.cyan h3 em { color: #6fe9ff; text-shadow: 0 0 24px #22d3ff, 0 6px 0 rgba(0, 0, 0, .5); }
+  .kick.cyan i { background: linear-gradient(90deg, #22d3ff, rgba(122, 60, 255, 0)); }
+  .kick.red h3 em { color: #ff4a30; text-shadow: 0 0 26px rgba(255, 40, 20, .8), 0 6px 0 rgba(0, 0, 0, .5); }
+  .kick.red i { background: linear-gradient(90deg, #ff3b28, rgba(255, 59, 40, 0)); }
+
+  #flash { background: radial-gradient(circle at 50% 45%, #fff 0%, #ffd9a0 40%, #f7931a 100%); mix-blend-mode: screen; }
+  #black { background: #000; }
+
+  /* end card */
+  #end { background: #0b0705; }
+  #art { position: absolute; inset: -2%; background: url("../../public/assets/keyart.jpg") center / cover no-repeat; filter: saturate(1.08) contrast(1.05); }
+  #end::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 5, 4, .86) 0%, rgba(8, 5, 4, .4) 30%, rgba(8, 5, 4, .5) 46%, rgba(8, 5, 4, .84) 62%, rgba(8, 5, 4, .96) 100%); }
+  #end > div { position: absolute; left: 0; right: 0; z-index: 1; text-align: center; }
+  #logo { top: 92px; }
+  #logo h1 { display: flex; flex-direction: column; align-items: center; line-height: .86; font-weight: 900; }
+  #logo .btc { font-size: 200px; letter-spacing: .05em; padding-left: .05em; background: linear-gradient(180deg, #ffe8a6 8%, #ffb02e 46%, #c8650a 92%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 6px 0 #3a1c02) drop-shadow(0 0 40px rgba(247, 147, 26, .5)); }
+  #logo .vs { font-size: 44px; letter-spacing: .5em; padding-left: .5em; margin: 14px 0 10px; color: #fff; text-shadow: 0 2px 10px #000; }
+  #logo .sing { font-size: 104px; letter-spacing: .16em; padding-left: .16em; background: linear-gradient(180deg, #f4f6fa 10%, #8f959f 52%, #e8ecf2 60%, #565b64 95%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 0 #26060a) drop-shadow(0 0 26px rgba(255, 35, 20, .85)); }
+  #tag { top: 590px; }
+  #tag p.q { display: inline-block; padding: 8px 40px 8px calc(40px + .42em); font-size: 34px; font-weight: 900; letter-spacing: .42em; color: #d9fbff; text-shadow: 0 0 12px #22d3ff, 0 0 26px #7a3cff, 2px 0 0 rgba(150, 60, 255, .75), -2px 0 0 rgba(0, 220, 255, .55), 0 2px 6px #000; background: linear-gradient(90deg, transparent, rgba(14, 6, 34, .85) 18%, rgba(14, 6, 34, .85) 82%, transparent); }
+  #tag p.s { margin-top: 14px; font-size: 32px; font-weight: 700; letter-spacing: .12em; color: #ffe2b0; text-shadow: 0 2px 4px #000, 0 0 12px #000; }
+  #cta { top: 790px; }
+  #cta .btn { display: inline-block; font-size: 44px; font-weight: 900; letter-spacing: .26em; padding: 18px 70px 18px calc(70px + .26em); color: #160b02; background: linear-gradient(180deg, #ffc14a, #f08a0c); clip-path: polygon(20px 0, 100% 0, calc(100% - 20px) 100%, 0 100%); box-shadow: 0 0 40px rgba(247, 147, 26, .5); }
+  #cta .url { margin-top: 22px; font-size: 36px; font-weight: 700; letter-spacing: .1em; color: #fff; text-shadow: 0 2px 6px #000; }
+  #cta .how { margin-top: 12px; font-size: 22px; font-weight: 700; letter-spacing: .34em; color: rgba(255, 226, 176, .75); }
+</style>
+</head>
+<body>
+  <div id="q" class="layer cap"><p>THE SINGULARITY IS RUNNING QUANTUM</p></div>
+  <div id="crack" class="layer cap"><p>IT'S TRYING TO CRACK <b>BITCOIN</b></p></div>
+  <div id="hold" class="layer cap"><p>HOLD THE CITY</p></div>
+
+  <div id="k-waves" class="layer kick"><h3>Five waves<br />of <em>machines</em></h3><i></i></div>
+  <div id="k-decrypt" class="layer kick cyan"><h3>Stop the<br /><em>decryption</em></h3><i></i></div>
+  <div id="k-core" class="layer kick red"><h3>Destroy<br />the <em>core</em></h3><i></i></div>
+
+  <div id="end" class="layer">
+    <div id="art"></div>
+    <div id="logo"><h1><span class="btc">BITCOIN</span><span class="vs">vs</span><span class="sing">THE SINGULARITY</span></h1></div>
+    <div id="tag"><p class="q">THE SINGULARITY IS RUNNING QUANTUM</p><p class="s">It's trying to crack Bitcoin. Stop it.</p></div>
+    <div id="cta"><div class="btn">PLAY FREE IN YOUR BROWSER</div><p class="url">kungfudoom.github.io/bitcoin-singularity</p><p class="how">KEYBOARD &amp; MOUSE · XBOX CONTROLLER · TOUCH</p></div>
+  </div>
+
+  <div id="flash" class="layer"></div>
+  <div id="black" class="layer"></div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const ease = (k) => { k = clamp(k); return k * k * (3 - 2 * k); };
+  const out3 = (k) => 1 - (1 - clamp(k)) ** 3;
+  /** 0 → 1 over [a, a+fi], hold, 1 → 0 over [b-fo, b]. */
+  const env = (t, a, b, fi = 0.4, fo = 0.4) => Math.min(clamp((t - a) / fi), clamp((b - t) / fo));
+
+  let C = null;
+  window.setup = (cues) => { C = cues; };
+
+  function caption(el, t, a, b, { glitch = false } = {}) {
+    const v = env(t, a, b, 0.55, 0.45);
+    el.style.opacity = v;
+    const p = el.firstElementChild;
+    const k = out3((t - a) / 1.6);
+    p.style.letterSpacing = `${0.5 - 0.18 * k}em`;
+    p.style.filter = `blur(${(1 - Math.min(1, (t - a) / 0.5)) * 6}px)`;
+    let dx = 0;
+    if (glitch) {
+      // the same stutter as the title screen tag line
+      const ph = (t * 1.3) % 1;
+      dx = ph > 0.91 && ph < 0.93 ? 5 : ph >= 0.93 && ph < 0.95 ? -4 : 0;
+      if (t - a < 0.5 && Math.floor(t * 30) % 3 === 0) dx += 7;
+    }
+    p.style.transform = `translateX(${dx}px)`;
+  }
+
+  function kicker(el, t, a, b) {
+    const v = env(t, a, b, 0.08, 0.25);
+    el.style.opacity = v;
+    const k = out3((t - a) / 0.35);
+    el.querySelector('h3').style.transform = `scale(${1.18 - 0.18 * k}) translateX(${(1 - k) * -40}px)`;
+    el.querySelector('h3').style.transformOrigin = 'left bottom';
+    el.querySelector('i').style.transform = `scaleX(${out3((t - a - 0.08) / 0.5)})`;
+  }
+
+  window.draw = (t) => {
+    const { I1, I3, I5, I6, W, end, s } = C;
+    caption($('q'), t, 0.55, 4.25, { glitch: true });
+    caption($('crack'), t, 5.0, 8.75);
+    caption($('hold'), t, 9.45, I1 - 0.08);
+    kicker($('k-waves'), t, s.kill[0] + 0.05, s.kill[1] - 0.05);
+    kicker($('k-decrypt'), t, s.decrypt[0] + 0.15, s.decrypt[1] - 0.1);
+    kicker($('k-core'), t, s.shield[0] + 0.1, s.shield[1] - 0.04);
+
+    // flashes on every drop, the biggest into the end card
+    let f = 0;
+    for (const at of [I1, I3, I5, I6]) if (t >= at) f = Math.max(f, 0.75 * (1 - clamp((t - at) / 0.22)) ** 2);
+    if (t >= W - 0.04) f = Math.max(f, (1 - clamp((t - W) / 0.9)) ** 1.6);
+    $('flash').style.opacity = f;
+
+    // end card
+    const e = t - W;
+    $('end').style.opacity = e >= 0 ? 1 : 0;
+    if (e >= 0) {
+      $('art').style.transform = `scale(${1.0 + e * 0.012})`;
+      const lk = out3(e / 1.1);
+      $('logo').style.opacity = clamp(e / 0.45);
+      $('logo').style.transform = `scale(${1.22 - 0.22 * lk})`;
+      $('logo').style.filter = `blur(${(1 - clamp(e / 0.6)) * 10}px)`;
+      $('tag').style.opacity = clamp((e - 1.5) / 0.5);
+      $('tag').style.transform = `translateY(${(1 - out3((e - 1.5) / 0.7)) * 20}px)`;
+      $('cta').style.opacity = clamp((e - 3.0) / 0.5);
+      $('cta').style.transform = `translateY(${(1 - out3((e - 3.0) / 0.7)) * 24}px)`;
+      const pulse = e > 3.5 ? 1 + 0.03 * Math.sin((e - 3.5) * Math.PI * 1.1) ** 2 : 1;
+      document.querySelector('#cta .btn').style.transform = `scale(${pulse})`;
+    }
+    // fade in from black, fade out at the end
+    $('black').style.opacity = Math.max(1 - clamp(t / 0.6), clamp((t - (end - 0.9)) / 0.9));
+    const anything = [...document.querySelectorAll('.layer')].some((l) => +l.style.opacity > 0.001);
+    return anything;
+  };
+  window.ready = true;
+</script>
+</body>
+</html>

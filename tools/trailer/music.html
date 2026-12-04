@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Trailer score renderer</title><link rel="icon" href="data:," /></head>
+<body style="font:14px monospace;background:#111;color:#ddd">
+  <p>Renders the trailer's score with the game's own music engine. Driven by <code>tools/trailer/make_trailer.py</code>.</p>
+  <script type="module">
+    import { Music } from '../../src/core/music.js';
+    import { Audio } from '../../src/core/audio.js';
+
+    /** Records when each drop and sting actually lands, so picture cuts can sit on them. */
+    const marks = [];
+    const impact = Music.prototype.impact;
+    Music.prototype.impact = function (t) { marks.push({ kind: 'impact', level: this.level, t }); return impact.call(this, t); };
+    const sting = Music.prototype.playSting;
+    Music.prototype.playSting = function (kind) { marks.push({ kind: `sting-${kind}`, t: this.now }); return sting.call(this, kind); };
+
+    /** A countdown into wave n landing at `at`, as the game drives it every frame. */
+    const build = (n, at, lead = 4.6) => {
+      const ev = [];
+      for (let s = lead; s > 0.8; s -= 0.05) ev.push([at - s, 'countdown', n, s]);
+      ev.push([at, n === 6 ? 'core' : 'waveStart', ...(n === 6 ? [] : [n])]);
+      return ev;
+    };
+
+    window.render = async (plan) => {
+      marks.length = 0;
+      const events = [[0, 'setIntensity', 0]];
+      for (const [n, at] of plan.drops) events.push(...build(n, at));
+      if (plan.win) events.push([plan.win, 'win']);
+      const { buffer } = await Music.renderOffline({ seconds: plan.seconds, level: 0, events, busGain: 1 });
+      const l = buffer.getChannelData(0), r = buffer.getChannelData(1), pcm = new Float32Array(l.length * 2);
+      for (let i = 0; i < l.length; i++) { pcm[i * 2] = l[i]; pcm[i * 2 + 1] = r[i]; }
+      const bytes = new Uint8Array(pcm.buffer);
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return { pcm: btoa(s), rate: buffer.sampleRate, marks: [...marks] };
+    };
+    /**
+     * Replays the sound effects logged during capture through the game's own effects engine.
+     * events: [seconds, name, volume (distance already applied), pan -1..1]
+     */
+    window.renderSfx = async (events, seconds) => {
+      const rate = 44100;
+      const ctx = new OfflineAudioContext(2, Math.ceil(rate * seconds), rate);
+      const audio = new Audio();
+      const real = window.AudioContext;
+      window.AudioContext = function () { return ctx; };
+      Object.defineProperty(ctx, 'state', { get: () => 'running', configurable: true });
+      ctx.resume = () => Promise.resolve();
+      let now = 0;
+      Object.defineProperty(ctx, 'currentTime', { get: () => now, configurable: true });
+      audio.unlock(true);
+      window.AudioContext = real;
+      audio.hum.gain.value = 0;
+      audio.rumbleT = 1e9;
+      // out() pans by position, so place each sound just beside a listener at the origin
+      const d = 0.6, near = 1 / (1 + (d / 11) ** 1.6);
+      const fire = ([, name, vol, pan]) => {
+        const dx = (pan / 0.8) * d;
+        audio.play(name, { x: dx, z: -Math.sqrt(Math.max(0, d * d - dx * dx)) }, vol / near);
+      };
+      const q = 128 / rate;
+      const groups = new Map();
+      for (const e of events) {
+        const at = Math.round(e[0] / q) * q;
+        if (at < seconds - q) (groups.get(at) || groups.set(at, []).get(at)).push(e);
+      }
+      for (const [at, list] of groups) {
+        if (at <= 0) { list.forEach(fire); continue; }
+        OfflineAudioContext.prototype.suspend.call(ctx, at).then(() => { now = at; list.forEach(fire); OfflineAudioContext.prototype.resume.call(ctx); });
+      }
+      for (const e of groups.get(0) || []) fire(e);
+      const buffer = await ctx.startRendering();
+      const l = buffer.getChannelData(0), r = buffer.getChannelData(1), pcm = new Float32Array(l.length * 2);
+      for (let i = 0; i < l.length; i++) { pcm[i * 2] = l[i]; pcm[i * 2 + 1] = r[i]; }
+      const bytes = new Uint8Array(pcm.buffer);
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return { pcm: btoa(s), rate };
+    };
+    window.ready = true;
+  </script>
+</body>
+</html>

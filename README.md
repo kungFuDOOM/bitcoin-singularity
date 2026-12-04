@@ -87,6 +87,28 @@ npm run build && python3 tools/test_music.py   # behaviour checks in headless Ch
 
 The tools need Python with playwright and numpy, plus ffmpeg and Chrome.
 
+## Trailer
+
+`trailer/bitcoin-vs-the-singularity-trailer.mp4` is a 64-second 1080p30 trailer made entirely
+in-engine: real gameplay footage, the game's own score and sound effects, and titles in the
+game's type. The cuts land on the score's drops into waves 1, 3 and 5 and the core, and the
+end card hits on the victory fanfare.
+
+```sh
+node tools/trailer/make_trailer.cjs --preview   # 3 small stills per shot, a few minutes
+node tools/trailer/make_trailer.cjs             # full render, about 35 minutes with 2 workers
+```
+
+| File | Role |
+| --- | --- |
+| `tools/trailer/make_trailer.cjs` | Runs everything: score, capture, effects, titles, ffmpeg edit. `--shots a,b` re-captures some shots, `--skip-capture` re-edits, `--work`/`--out` set paths |
+| `tools/trailer/director.js` | The 19 shots: staging, cinematic cameras, a first-person aim bot, sound-effect log. Puts timers and CSS animations on a virtual clock so the HUD plays at true speed |
+| `tools/trailer/music.html` | Renders the trailer's score with `Music.renderOffline`, reports when each drop lands, and replays the logged effects through `Audio` |
+| `tools/trailer/overlay.html` | Captions, kicker titles, flashes and the end card, drawn per frame |
+
+It needs Node with Playwright, Chromium and ffmpeg. Frames are captured one at a time
+through software WebGL, so render time does not affect the footage.
+
 ## Debug hooks
 
 | URL | Effect |
@@ -115,7 +137,8 @@ src/entities/   actor base, player, teammate and enemy AI, core, character model
 src/render/     procedural textures, geometry merging, effects, viewmodel, post-processing
 src/game/       waves, combat, pickups, debug hooks
 src/ui/         HUD, button prompts and styles
-tools/          prepare_assets.py (rebuilds public/assets from art-source; needs Pillow), music tools
+tools/          prepare_assets.py (rebuilds public/assets from art-source; needs Pillow), music tools,
+                trailer/ (in-engine trailer renderer)
 ```
 
 For later co-op: combatants extend `Actor` (id + `serialize()`), the player is driven by a plain
