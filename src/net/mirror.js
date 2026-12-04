@@ -117,6 +117,7 @@ export class Mirror {
     const hostPos = new THREE.Vector3(me.x, me.y, me.z);
     const wasAlive = p.alive;
     p.hp = me.hp; p.downT = me.downT;
+    p.tally = { kills: me.kills, waves: me.waves };
     if (!wasAlive && p.alive) { p.deadT = 0; p.reloadT = 0; }
     if (Math.abs(me.overT - p.overT) > 0.5 || (me.overT === 0 && p.overT > 0.5)) p.overT = me.overT;
     // the rifle is predicted; the host's counts take over once things are quiet

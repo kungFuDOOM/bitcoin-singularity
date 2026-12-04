@@ -48,7 +48,9 @@ export function cleanInput(m) {
 
 // ---------- host -> guest ----------
 
-const humanFlags = (p) => (p.crouching ? 1 : 0) | (p.slideT > 0 ? 2 : 0);
+// The wallet bit only draws a lobby badge. It is a player's own unproven claim: nothing is
+// verified between peers, so never trust it for anything.
+const humanFlags = (p) => (p.crouching ? 1 : 0) | (p.slideT > 0 ? 2 : 0) | (p.walletBadge ? 4 : 0);
 
 /** The part of a snapshot every guest gets. */
 export function packWorld(g, hostName, state, objective, pickupId) {
@@ -70,6 +72,7 @@ export function packMe(t, now) {
   return [
     t.seq, r3(Math.min(2, (now - t.heardAt) / 1000)), ...v3(t.pos), Math.ceil(t.hp), t.ammo, t.reserve,
     t.reloading ? 1 : 0, r2(t.overT), r1(t.downT), t.respawns,
+    t.tally.kills, t.tally.waves, // this guest's own, for their player stats
   ];
 }
 
@@ -91,14 +94,15 @@ export function cleanSnapshot(s) {
   return {
     st: s.st, m: int(s.m, 0, 1e9), tm: num(s.tm, 0, 1e7), w: int(s.w, 0, 6), ph: s.ph, tr: num(s.tr, 0, 1e5), q: int(s.q, 0, 100),
     k: int(s.k, 0, 1e7), sc: int(s.sc, 0, 1e9), hd: int(s.hd, 0, 1e7), dc: num(s.dc, 0, 100), co: [num(co[0], 0, 1e6), co[1] ? 1 : 0], re: !!s.re, ob: str(s.ob, 120),
-    H: { name: cleanName(h[0], 'HOST'), x: pos(h[1]), y: pos(h[2]), z: pos(h[3]), yaw: num(h[4], -1e4, 1e4), hp: num(h[5], 0, 100), flags: int(h[6], 0, 3), downT: num(h[7], 0, 60) },
+    H: { name: cleanName(h[0], 'HOST'), x: pos(h[1]), y: pos(h[2]), z: pos(h[3]), yaw: num(h[4], -1e4, 1e4), hp: num(h[5], 0, 100), flags: int(h[6], 0, 7), downT: num(h[7], 0, 60) },
     T: s.T.map((r, i) => {
       const human = !!r[0];
-      return { human, name: human ? cleanName(r[0]) : SQUAD[i].name, x: pos(r[1]), y: pos(r[2]), z: pos(r[3]), yaw: num(r[4], -1e4, 1e4), hp: num(r[5], 0, 150), flags: int(r[6], 0, 3), downT: num(r[7], 0, 60) };
+      return { human, name: human ? cleanName(r[0]) : SQUAD[i].name, x: pos(r[1]), y: pos(r[2]), z: pos(r[3]), yaw: num(r[4], -1e4, 1e4), hp: num(r[5], 0, 150), flags: int(r[6], 0, 7), downT: num(r[7], 0, 60) };
     }),
     me: {
       seq: int(me[0], 0, 1e9), age: num(me[1], 0, 2), x: pos(me[2]), y: pos(me[3]), z: pos(me[4]), hp: num(me[5], 0, 100), ammo: int(me[6], 0, 30),
       reserve: int(me[7], 0, 270), reloading: !!me[8], overT: num(me[9], 0, 10), downT: num(me[10], 0, 60), respawns: int(me[11], 0, 1e9),
+      kills: int(me[12], 0, 1e5), waves: int(me[13], 0, 5),
     },
     E: list(s.E, 40).filter((r) => Array.isArray(r) && own(TYPES, r[1])).map((r) => ({
       id: int(r[0], 1, 1e9), type: r[1], x: pos(r[2]), y: pos(r[3]), z: pos(r[4]), yaw: num(r[5], -1e4, 1e4), hp: num(r[6], 0, 5000), maxHp: num(r[7], 1, 5000), spawnT: num(r[8], 0, 0.8),
@@ -119,7 +123,7 @@ const EVENTS = {
   shield: [12, (e) => [point(e[1]), point(e[2])]],
   revive: [8, (e) => [point(e[1])]],
   qget: [4, (e) => [point(e[1])]],
-  kill: [24, (e) => [int(e[1], -1, 3), cleanName(e[2], str(e[2], 16)), str(e[3], 20), !!e[4]]],
+  kill: [24, (e) => [int(e[1], -1, 3), SQUAD.some((d) => d.name === e[2]) ? e[2] : cleanName(e[2]), str(e[3], 20), !!e[4]]],
   banner: [3, (e) => [str(e[1], 60), str(e[2], 90)]],
   toast: [6, (e) => [str(e[1], 20), str(e[2], 100), !!e[3]]],
   wave: [1, (e) => [int(e[1], 1, 5)]],

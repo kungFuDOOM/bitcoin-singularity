@@ -91,6 +91,7 @@ export class Game {
   emit(...event) { this.net?.event(event); }
 
   reset() {
+    this.onReset?.(); // the mission being thrown away is recorded first (player stats)
     this.match++;
     this.clearMachines();
     for (const b of this.bolts) this.scene.remove(b.mesh);
@@ -314,6 +315,7 @@ export class Game {
     this.hud.kill(mine ? 'You' : source.name, name, { head, ally: !mine });
     this.net?.kill(source, name, head);
     if (human) {
+      source.tally.kills++;
       const points = e.T.score + (head ? 50 : 0);
       this.kills++;
       this.score += points;
@@ -635,6 +637,7 @@ export class Game {
       this.hud.objective(`STOP THE QUANTUM DECRYPTION — ${left} ${left === 1 ? 'machine' : 'machines'} remaining`);
       if (!this.queue.length && !living) {
         this.score += 500 * this.wave;
+        for (const h of this.humans()) h.tally.waves++;
         this.pushDecryption(DECRYPT.waveClear);
         this.hud.popup(500 * this.wave, 'WAVE BONUS');
         if (!this.player.alive) this.reviveHuman(this.player);

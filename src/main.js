@@ -19,9 +19,12 @@ import { Music } from './core/music.js';
 import { HUD } from './ui/hud.js';
 import { Game } from './game/game.js';
 import { setupDebug } from './game/debug.js';
+import { takePhantomReturn } from './profile/phantomReturn.js';
+import { createStats, syncStats } from './profile/stats.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+const phantomReturn = takePhantomReturn(); // first: it cleans the address bar
 
 async function loadAssets() {
   const loader = new THREE.TextureLoader();
@@ -104,7 +107,12 @@ async function boot() {
   game = new Game({ scene, camera, world, fx, audio, music, hud, viewmodel, materials: M });
   game.rumble = (strong, weak, ms) => { if (input.lastDevice === 'pad') pad.rumble(strong, weak, ms); };
 
+  const stats = createStats(game);
+  game.onReset = () => stats.end();
+  addEventListener('pagehide', () => stats.end({ unloading: true }));
   let hadLock = false, endedAt = 0;
+  /** The profile screen (src/profile/), loaded when first opened. */
+  let profile = null, profileLoading = null;
   /** The online session (src/net/), loaded only when online play is first opened. */
   let online = null, onlineLoading = null;
   const show = (id) => {
@@ -124,12 +132,14 @@ async function boot() {
   const deploy = (lock = true) => {
     if (online?.isGuest) { audio.unlock(); notice('WAITING FOR HOST'); return; }
     game.reset();
+    if (!params.has('shot')) stats.begin('solo'); // 'coop' by itself if friends are in
     music.setIntensity(1, { calm: true }); // the countdown to first contact builds from here
     play(lock);
   };
   function pause() { if (game.state !== 'playing') return; setState('paused'); if (input.locked) document.exitPointerLock(); }
 
   game.onEnd = (won) => {
+    stats.end();
     setState(won ? 'won' : 'lost');
     endedAt = performance.now();
     if (input.locked) document.exitPointerLock();
@@ -159,11 +169,17 @@ async function boot() {
   const toTitle = () => { game.reset(); music.setIntensity(0); setState('title'); };
   $('quit').addEventListener('click', (e) => { e.stopPropagation(); if (online?.isGuest) online.leave('You left the online game.'); else toTitle(); });
   const loadOnline = () => (onlineLoading ||= import('./net/session.js').then((m) => (online = m.createSession({
-    game, input, pad, touch, audio, music, hud, setState, play, toTitle, tick: (dt) => tick(dt),
+    game, input, pad, touch, audio, music, hud, stats, setState, play, toTitle, openProfile, tick: (dt) => tick(dt),
     refreshPrompts: () => applyScheme(scheme, hud),
   }))).catch((err) => { onlineLoading = null; notice('COULD NOT LOAD ONLINE PLAY'); throw err; }));
   const openOnline = () => { audio.unlock(); loadOnline().then((s) => s.open()).catch(console.error); };
   $('online').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); openOnline(); });
+  const loadProfile = () => (profileLoading ||= import('./profile/screen.js').then((m) => (profile = m.createProfileScreen({
+    inRoom: () => !!online?.info.role,
+    onChange: () => online?.profileChanged(),
+  }))).catch((err) => { profileLoading = null; notice('COULD NOT LOAD THE PROFILE'); throw err; }));
+  function openProfile() { audio.unlock(); loadProfile().then((s) => { if (game.state !== 'playing') s.open(); }).catch(console.error); }
+  $('profile-btn').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); openProfile(); });
   canvas.addEventListener('mousedown', () => { audio.unlock(); if (game.state === 'playing' && !input.locked) input.lock(); });
   document.addEventListener('pointerlockchange', () => {
     if (input.locked) hadLock = true;
@@ -175,9 +191,10 @@ async function boot() {
       if (game.state === 'playing') pause();
       else if (game.state === 'paused' && e.code === 'KeyP') play();
     }
-    if (online?.panelOpen) return;
+    if (online?.panelOpen || profile?.isOpen) return;
     if (e.code === 'Enter' && game.state === 'title') deploy();
     if (e.code === 'KeyO' && !e.repeat && game.state === 'title') { e.preventDefault(); openOnline(); }
+    if (e.code === 'KeyP' && !e.repeat && game.state === 'title') { e.preventDefault(); openProfile(); }
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -204,7 +221,9 @@ async function boot() {
     audio.unlock(true);
     const state = game.state;
     if (hit(PAD.VIEW)) toggleMute();
-    if (online?.panelOpen) online.padMenu(pad.pressed);
+    if (profile?.isOpen) profile.padMenu(pad.pressed);
+    else if (online?.panelOpen) online.padMenu(pad.pressed);
+    else if (state === 'title' && hit(PAD.X)) openProfile();
     else if (state === 'title' && hit(PAD.Y)) openOnline();
     else if (state === 'title') { if (hit(PAD.A) || hit(PAD.MENU)) deploy(false); }
     else if (state === 'playing') { if (hit(PAD.MENU)) pause(); }
@@ -269,6 +288,8 @@ async function boot() {
   setState('title');
   $('title').style.setProperty('--art', `url("${new URL(`${import.meta.env.BASE_URL}assets/keyart.jpg`, location.href).href}")`);
   debug.start();
+  if (phantomReturn) loadProfile().then((s) => s.handleReturn(phantomReturn)).catch(console.error);
+  syncStats();
   // test hooks: ?host=1 opens a room, ?join=CODE joins one (?name=Foo sets the display name)
   if (params.get('host') === '1') loadOnline().then((s) => s.host()).catch(console.error);
   else if (params.get('join')) loadOnline().then((s) => s.join(params.get('join'))).catch(console.error);

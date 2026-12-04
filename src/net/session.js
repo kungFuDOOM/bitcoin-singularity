@@ -7,6 +7,7 @@ import { RemotePlayer } from './remotePlayer.js';
 import { Mirror } from './mirror.js';
 import { packWorld, packMe, packInput, cleanInput, cleanSnapshot, cleanEvents, wire } from './netstate.js';
 import { getDisplayName } from './profileName.js';
+import { getWallet } from '../profile/wallet.js';
 import { SQUAD } from '../entities/teammate.js';
 import { notice } from '../ui/prompts.js';
 
@@ -23,6 +24,7 @@ export function createSession(app) {
   const lobby = new Lobby({
     onHost: () => host(),
     onJoin: (code) => join(code),
+    onProfile: () => app.openProfile(),
     onCancel: () => { attempt++; connecting = false; },
     onLeave: () => leave('You left the online game.'),
     onKick: (id) => { if (net?.role === 'host') net.link.kick(id); },
@@ -51,7 +53,7 @@ export function createSession(app) {
     lobby.say('Creating a room…');
     const guests = new Map(); // id -> RemotePlayer
     const link = new Host({
-      onJoin: (id, name) => { if (net?.link === link) addGuest(id, name); },
+      onJoin: (id, name, wallet) => { if (net?.link === link) addGuest(id, name, wallet); },
       onLeave: (id) => { if (net?.link === link) removeGuest(id); },
       onInput: (id, m) => {
         const rp = net?.link === link && net.guests.get(id);
@@ -63,7 +65,7 @@ export function createSession(app) {
     try {
       const code = await link.start();
       if (mine !== attempt) { link.close(); return; }
-      net = { role: 'host', link, code, guests, events: [], sendT: 0, history: [], pickupIds: new WeakMap(), nextPickup: 1, name: getDisplayName() };
+      net = { role: 'host', link, code, guests, events: [], sendT: 0, history: [], pickupIds: new WeakMap(), nextPickup: 1, name: getDisplayName(), wallet: !!getWallet() };
       hostHooks();
       notice(`HOSTING · ROOM ${showCode(code)}`);
       lobby.close();
@@ -79,6 +81,7 @@ export function createSession(app) {
     const n = net;
     n.playerName = game.player.name;
     game.player.name = n.name;
+    game.player.walletBadge = n.wallet;
     game.net = {
       event: (e) => {
         if (!n.link.count || n.events.length >= 400) return;
@@ -122,16 +125,18 @@ export function createSession(app) {
     return () => { for (const [e, x, y, z, yaw] of moved) { e.pos.set(x, y, z); e.yaw = yaw; } };
   }
 
-  function addGuest(id, name) {
+  function addGuest(id, name, wallet) {
     const slot = slotOf(id);
     const ai = game.teammates[slot];
     if (!ai || ai.human) return;
     const rp = new RemotePlayer(game, slot, name, ai);
     rp.gid = id;
+    rp.walletBadge = wallet;
     rp.reset(game.player.pos);
     if (game.state !== 'title') { rp.pos.copy(ai.pos); rp.yaw = game.player.yaw; }
     game.teammates[slot] = rp;
     net.guests.set(id, rp);
+    app.stats.joined();
     poseNow(rp);
     audio.play('pickup');
     notice(`${name} JOINED AS ${SQUAD[slot].name}`);
@@ -186,6 +191,7 @@ export function createSession(app) {
     delete hud.banner; delete hud.toast;
     game.net = null;
     game.player.name = net.playerName;
+    game.player.walletBadge = false;
   }
 
   // ---------- guest ----------
@@ -203,13 +209,13 @@ export function createSession(app) {
       onClose: (reason) => { if (net?.link === link) leave(reason, true); },
     });
     try {
-      const name = getDisplayName();
-      const me = await link.join(code, name);
+      const name = getDisplayName(), wallet = !!getWallet();
+      const me = await link.join(code, name, wallet);
       if (mine !== attempt) { link.close(); return; }
       if (game.state !== 'title') app.toTitle();
       const slot = slotOf(me);
       if (!(slot >= 0 && slot < MAX_GUESTS)) throw new Error('The host sent something this game could not read.');
-      net = { role: 'guest', link, code, slot, name, mirror: new Mirror(game, slot, name), joinedAt: performance.now(), heardAt: 0, roster: null, hostState: 'title' };
+      net = { role: 'guest', link, code, slot, name, wallet, mirror: new Mirror(game, slot, name), joinedAt: performance.now(), heardAt: 0, roster: null, hostState: 'title' };
       notice(`JOINED AS ${SQUAD[slot].name}`);
       lobby.close();
       if (early) guestMessage(early);
@@ -228,7 +234,10 @@ export function createSession(app) {
       if (!s) return;
       net.heardAt = performance.now();
       net.hostState = s.st;
-      net.roster = { host: s.H.name, slots: s.T.map((t) => (t.human ? t.name : null)) };
+      net.roster = {
+        host: s.H.name, hostWallet: !!(s.H.flags & 4),
+        slots: s.T.map((t) => (t.human ? t.name : null)), wallets: s.T.map((t) => t.human && !!(t.flags & 4)),
+      };
       if (s.st === 'title') {
         if (game.state !== 'title') app.toTitle();
         net.mirror.match = null;
@@ -239,6 +248,7 @@ export function createSession(app) {
       if (fresh && s.st !== 'playing') return;
       net.mirror.receive(s, cleanEvents(m.fx));
       if (s.st === 'playing') {
+        if (fresh) app.stats.begin('coop');
         if (fresh || ['title', 'won', 'lost'].includes(game.state)) {
           app.play(false);
           notice(app.touch.active || app.pad.connected ? 'THE HOST DEPLOYED THE SQUAD' : 'DEPLOYED · CLICK TO TAKE CONTROL');
@@ -281,15 +291,15 @@ export function createSession(app) {
       return {
         role: 'host', code: net.code, locked: net.link.locked,
         players: [
-          { name: net.name, coin: 'HOST', you: true },
-          ...game.teammates.map((t, i) => ({ name: t.human ? t.name : null, coin: SQUAD[i].name, id: t.gid })),
+          { name: net.name, coin: 'HOST', you: true, wallet: net.wallet },
+          ...game.teammates.map((t, i) => ({ name: t.human ? t.name : null, coin: SQUAD[i].name, id: t.gid, wallet: !!t.walletBadge })),
         ],
       };
     }
     const r = net.roster;
     return {
       role: 'guest', code: net.code, waiting: net.hostState === 'title' ? 'WAITING FOR HOST' : net.hostState === 'playing' ? '' : 'WAITING FOR HOST TO RESTART',
-      players: r ? [{ name: r.host, coin: 'HOST' }, ...r.slots.map((n, i) => ({ name: i === net.slot ? net.name : n, coin: SQUAD[i].name, you: i === net.slot }))] : [],
+      players: r ? [{ name: r.host, coin: 'HOST', wallet: r.hostWallet }, ...r.slots.map((n, i) => ({ name: i === net.slot ? net.name : n, coin: SQUAD[i].name, you: i === net.slot, wallet: i === net.slot ? net.wallet : r.wallets[i] }))] : [],
     };
   }
 
@@ -310,6 +320,8 @@ export function createSession(app) {
 
   return {
     open() { if (!net) lobby.open(); },
+    /** The name or wallet on the profile screen changed. */
+    profileChanged() { lobby.showProfile(); },
     host,
     join,
     leave,

@@ -11,7 +11,7 @@ import { cleanName } from './profileName.js';
 
 // Bump when the snapshot format or the map changes, so old and new versions of the game
 // don't try to play together.
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 export const MAX_GUESTS = 3;
 export const CODE_LENGTH = 8; // 24^8: about 110 billion codes
 const PREFIX = 'bvs-';
@@ -132,7 +132,7 @@ function rateLimiter(perSec) {
 }
 
 // The host: runs the game and accepts up to MAX_GUESTS guests.
-//   handlers: onJoin(id, name), onLeave(id), onInput(id, msg), onError(text)
+//   handlers: onJoin(id, name, wallet), onLeave(id), onInput(id, msg), onError(text)
 export class Host {
   constructor(handlers) {
     this.h = handlers;
@@ -223,7 +223,8 @@ export class Host {
       conn.gid = id;
       this.conns.set(id, conn);
       conn.send(JSON.stringify({ t: 'hello', you: id, v: PROTOCOL }));
-      this.h.onJoin(id, cleanName(meta.n));
+      // the name is re-checked with the full username rules; `w` only asks for a lobby badge
+      this.h.onJoin(id, cleanName(meta.n), meta.w === 1);
     });
     conn.on('data', (data) => {
       if (!conn.gid || this.conns.get(conn.gid) !== conn) return;
@@ -283,7 +284,7 @@ export class Guest {
   }
 
   // Resolves with this guest's id on the host ('net1', ...).
-  async join(code, name) {
+  async join(code, name, wallet = false) {
     code = cleanCode(code);
     if (code.length !== CODE_LENGTH) throw new Error(`Room codes are ${CODE_LENGTH} letters.`);
     const Peer = await loadPeer();
@@ -302,7 +303,7 @@ export class Guest {
       const timer = setTimeout(() => fail("Couldn't connect to that game. Check the code and try again."), 15000);
       peer.on('error', (err) => fail(explain(err)));
       peer.on('open', () => {
-        const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'raw', metadata: { cid, v: PROTOCOL, n: name } });
+        const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'raw', metadata: { cid, v: PROTOCOL, n: name, w: wallet ? 1 : 0 } });
         this.conn = conn;
         const limit = rateLimiter(MAX_SNAPSHOTS_PER_SEC);
         conn.on('data', (data) => {

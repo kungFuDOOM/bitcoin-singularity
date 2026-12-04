@@ -67,8 +67,8 @@ Good to know:
   shared by the squad. Waves are the same size as solo.
 - The menu doesn't stop an online fight, for host or guest. If the host leaves, the game ends
   for everyone. A host who switches tabs keeps the match running, but should stay on the game.
-- Names come from `localStorage` key `bvs.profile.name` (3-16 letters, digits or `_`;
-  `src/net/profileName.js`). Without one you get `PLAYER` plus four random characters.
+- Names come from your profile (below). Without a picked one you get `PLAYER` plus four random
+  characters. A host replaces a guest's name that breaks the rules with `PLAYER`.
 - Some strict networks (school, office, some mobile carriers or browser policies) block direct
   connections. If joining fails, try another network or a phone hotspot.
 - Everyone needs the same version: after an update, refresh the page.
@@ -76,6 +76,27 @@ Good to know:
   with people you know. The host's browser is trusted to run the match, so it could cheat.
 - To use your own matchmaking server, set `PEER_SERVER` in `src/net/net.js`. On a local copy,
   `?peer=127.0.0.1:9000` points at a local [PeerJS server](https://github.com/peers/peerjs-server).
+
+## Profile and Phantom sign-in
+
+**PROFILE** on the title screen (`P`, or **X** on a controller; **CHANGE NAME** in the online
+panel) shows who you are playing as, lets you pick a name, sign in with Phantom, and see your
+stats for **Solo** and **Co-op** (games, kills, waves cleared, best wave).
+
+- Names are 3-16 letters, digits or `_` with at least one letter; reserved names (including the
+  squad's), staff-like and profane ones are refused. The name is saved in this browser.
+- **Sign in with Phantom** only signs a login message: no transaction, no payment. It works with
+  the browser extension, inside Phantom's browser, and from iPhone Safari or Android Chrome
+  through the Phantom app. The iPhone home-screen app can't do it.
+- There is no server: signing in proves the wallet to your own device only, names aren't unique,
+  and stats live in this browser (separately per wallet, and for guests). The wallet badge in the
+  online lobby is cosmetic and unverified.
+- An optional Supabase backend (unique names, account stats) is off unless two build variables
+  are set. Setup and details: [`docs/phantom-signin.md`](docs/phantom-signin.md).
+
+```sh
+node tools/test_username.mjs   # name rules, word lists, sign-in crypto
+```
 
 ## How to play
 
@@ -160,6 +181,8 @@ src/entities/   actor base, player, teammate and enemy AI, core, character model
 src/render/     procedural textures, geometry merging, effects, viewmodel, post-processing
 src/game/       waves, combat, pickups, debug hooks
 src/ui/         HUD, button prompts and styles
+src/profile/    name rules, profile screen, Phantom sign-in, player stats (see docs/phantom-signin.md)
+supabase/       optional database for names and stats (not applied automatically)
 src/net/        online co-op: connection, snapshots, lobby, host and guest sides (loaded on demand)
 tools/          prepare_assets.py (rebuilds public/assets from art-source; needs Pillow), music tools
 ```

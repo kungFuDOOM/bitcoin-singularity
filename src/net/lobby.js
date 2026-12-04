@@ -5,6 +5,8 @@
 import './lobby.css';
 import { CODE_LENGTH, cleanCode, showCode } from './net.js';
 import { PAD } from '../core/gamepad.js';
+import { getDisplayName } from './profileName.js';
+import { getWallet, shortAddress } from '../profile/wallet.js';
 
 const el = (tag, cls = '', text = '') => {
   const e = document.createElement(tag);
@@ -14,7 +16,7 @@ const el = (tag, cls = '', text = '') => {
 };
 
 export class Lobby {
-  /** handlers: onHost(), onJoin(code), onCancel(), onLeave(), onKick(id), onLock(), onNewCode() */
+  /** handlers: onHost(), onJoin(code), onProfile(), onCancel(), onLeave(), onKick(id), onLock(), onNewCode() */
   constructor(handlers) {
     this.h = handlers;
     const panel = (this.panel = el('div'));
@@ -23,6 +25,7 @@ export class Lobby {
       <div class="box">
         <h2>PLAY ONLINE</h2>
         <p>Up to four players, one squad. Host a game and share its code, or join a friend's.</p>
+        <div class="me"><span>PLAYING AS</span><b></b><i class="wbadge"></i><button class="ghost" data-a="profile">CHANGE NAME</button></div>
         <button class="cta" data-a="host">HOST A GAME</button>
         <div class="or">OR JOIN WITH A CODE</div>
         <div class="row">
@@ -39,6 +42,7 @@ export class Lobby {
       const a = e.target.dataset?.a;
       if (a === 'host') this.h.onHost();
       else if (a === 'join') this.join();
+      else if (a === 'profile') this.h.onProfile();
       else if (a === 'close' || e.target === panel) this.close(true);
     });
     // keys typed here are not for the game
@@ -65,8 +69,15 @@ export class Lobby {
     if (this.isOpen) return;
     this.panel.classList.add('open');
     this.say('');
+    this.showProfile();
     // not on touch screens: the keyboard would cover half the panel before it's wanted
     if (!document.body.classList.contains('touching')) setTimeout(() => this.input.focus(), 50);
+  }
+
+  showProfile() {
+    const w = getWallet(), badge = this.panel.querySelector('.me i');
+    this.panel.querySelector('.me b').textContent = getDisplayName();
+    badge.textContent = w ? `◈ ${shortAddress(w.address)}` : '';
   }
 
   close(cancelled = false) {
@@ -112,7 +123,13 @@ export class Lobby {
     const list = el('ul');
     for (const p of room.players) {
       const li = el('li', [p.name ? 'human' : 'ai', p.you ? 'you' : ''].join(' '));
-      li.append(el('span', 'name', p.name || 'AI'), el('span', 'coin', p.coin));
+      li.append(el('span', 'name', p.name || 'AI'));
+      if (p.name && p.wallet) { // cosmetic only: nothing is verified between players
+        const badge = el('i', 'wbadge', '◈');
+        badge.title = 'Signed in with Phantom (their claim, not verified)';
+        li.append(badge);
+      }
+      li.append(el('span', 'coin', p.coin));
       if (room.role === 'host' && p.id) li.append(button('KICK', () => this.h.onKick(p.id), 'kick'));
       list.append(li);
     }
