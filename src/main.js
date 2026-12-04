@@ -151,6 +151,10 @@ async function boot() {
   showSensitivity();
 
   $('title').addEventListener('click', () => deploy());
+  // using the legal links must not deploy, and the game-wide menu and selection blocks don't apply to them
+  const legal = $('title').querySelector('.legal');
+  for (const type of ['click', 'contextmenu', 'selectstart']) legal.addEventListener(type, (e) => e.stopPropagation());
+  legal.addEventListener('keydown', (e) => { if (e.code === 'Enter') e.stopPropagation(); });
   $('pause').addEventListener('click', () => play());
   $('restart').addEventListener('click', () => deploy());
   $('quit').addEventListener('click', (e) => { e.stopPropagation(); game.reset(); music.setIntensity(0); setState('title'); });
