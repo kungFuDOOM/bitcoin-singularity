@@ -13,9 +13,9 @@ const LISTS = {
     controls: [[pb('LS'), 'Move'], [pb('RS'), 'Look'], [pb('RT'), 'Fire'], [pb('LT'), 'Aim sights'], [pb('A'), 'Jump'], [pb('B'), 'Crouch / slide'], [pb('X'), 'Reload'], [`${pb('Y')}${pb('L3')}`, 'Sprint'], [pb('MENU'), 'Pause'], [pb('VIEW'), 'Mute']],
   },
   touch: {
-    reload: `TAP ${pb('X')} TO RELOAD`,
+    reload: 'TAP ↻ TO RELOAD',
     deploy: 'TAP TO DEPLOY', resume: 'TAP TO RESUME', restart: 'RESTART MISSION',
-    controls: [['<kbd>LEFT THUMB</kbd>', 'Move, push far to sprint'], ['<kbd>RIGHT THUMB</kbd>', 'Drag to look'], ['<kbd>FIRE</kbd>', 'Shoot'], ['<kbd>AIM</kbd>', 'Sights'], [pb('A'), 'Jump'], [pb('B'), 'Crouch / slide'], [pb('X'), 'Reload'], [pb('Y'), 'Sprint']],
+    controls: [[key('LEFT THUMB'), 'Move, push far to sprint'], [key('RIGHT THUMB'), 'Drag to look'], [key('FIRE'), 'Shoot, either side'], [key('◎'), 'Scope'], [key('▲'), 'Jump'], [key('▼'), 'Crouch / slide'], [key('↻'), 'Reload']],
   },
 };
 
