@@ -181,7 +181,7 @@ kbd { font: inherit; font-weight: 800; font-size: 12px; padding: 2px 7px; margin
 #touch .tbtn.lit { background: rgba(255, 255, 255, .26); border-color: #fff; color: #fff; box-shadow: 0 0 12px rgba(255, 255, 255, .6); }
 #touch .tbtn.down { background: rgba(255, 255, 255, .42); border-color: #fff; color: #fff; transform: scale(.92); }
 #touch .rfire { width: 120px; height: 120px; right: calc(env(safe-area-inset-right) + 84px); bottom: calc(env(safe-area-inset-bottom) + 64px); }
-#touch .aim { width: 52px; height: 52px; right: calc(env(safe-area-inset-right) + 174px); bottom: calc(env(safe-area-inset-bottom) + 160px); }
+#touch .aim { width: 52px; height: 52px; right: calc(env(safe-area-inset-right) + 184px); bottom: calc(env(safe-area-inset-bottom) + 172px); }
 #touch .jump { width: 50px; height: 50px; right: calc(env(safe-area-inset-right) + 20px); bottom: calc(env(safe-area-inset-bottom) + 154px); }
 #touch .crouch { width: 48px; height: 48px; right: calc(env(safe-area-inset-right) + 21px); bottom: calc(env(safe-area-inset-bottom) + 88px); }
 #touch .reload { width: 48px; height: 48px; right: calc(env(safe-area-inset-right) + 188px); bottom: calc(env(safe-area-inset-bottom) + 20px); }
