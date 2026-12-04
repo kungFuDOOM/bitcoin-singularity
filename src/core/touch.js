@@ -1,9 +1,9 @@
 /**
  * On-screen controls, laid out like the default two-thumb scheme of Call of Duty: Mobile
- * and PUBG Mobile. Left: a floating joystick (push fully forward to sprint). Right: drag
- * anywhere to look, a large fire button that also aims while dragged, the scope toggle
- * beside it, jump and crouch / slide on the edge, reload along the bottom. Pause and mute
- * sit top right.
+ * and PUBG Mobile. Left: a floating joystick (push fully forward to sprint) and a second
+ * fire button above it. Right: drag anywhere to look, a large fire button that also aims
+ * while dragged, the scope toggle beside it, jump and crouch / slide on the edge, reload
+ * along the bottom. Pause and mute sit top right.
  */
 const media = (q) => !!window.matchMedia?.(q).matches;
 export const IS_HANDHELD = media('(hover: none) and (pointer: coarse)');
@@ -32,7 +32,7 @@ export class TouchControls {
       <div class="zone look"></div><div class="zone move"></div>
       <div class="stick"><i></i></div>
       <div class="hint">DRAG TO MOVE<br><small>push fully forward to sprint</small></div>
-      ${button('fire', 'fire rfire', 'Fire and look', ICONS.fire)}
+      ${button('fire', 'fire lfire', 'Fire', ICONS.fire)}${button('fire', 'fire rfire', 'Fire and look', ICONS.fire)}
       ${button('aim', 'aim', 'Scope', ICONS.scope)}${button('a', 'jump', 'Jump', ICONS.jump)}
       ${button('b', 'crouch', 'Crouch or slide', ICONS.crouch)}${button('x', 'reload', 'Reload', ICONS.reload)}
       <div class="tbtn small mute" data-b="mute">♪</div>
@@ -71,7 +71,7 @@ export class TouchControls {
       const id = btn?.dataset.b;
       if (id && actions[id]) return; // these act on release, like normal buttons
       const p = { x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY, role: id || (e.target.classList.contains('move') ? 'move' : 'look'), el: btn };
-      // dragging turns the view from open space, the scope and the fire button only
+      // dragging turns the view from open space, the scope and the right fire button only
       p.looks = p.role === 'look' || p.role === 'aim' || !!btn?.classList.contains('rfire');
       if (p.role === 'move') {
         if (this.stickId !== null) return;
