@@ -552,6 +552,8 @@
       shot = SHOTS[name];
       frames = count;
       const warm = shot.setup() || 0;
+      // in first person the squad holds its marks, so nobody wanders across the line of fire
+      if (shot.fps) holdSquad();
       document.getElementById('hud').style.visibility = shot.cine ? 'hidden' : 'visible';
       g.viewmodel.scene.visible = !shot.cine;
       const n = Math.max(1, Math.round(warm * FPS));
