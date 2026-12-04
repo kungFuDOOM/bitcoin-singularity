@@ -1,0 +1,68 @@
+<!doctype html>
+<!-- Header banner, 1500x500 (X / Twitter). Text stays top-left, clear of the avatar
+     overlap at bottom-left; the key art fills the right. -->
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="fonts.css">
+<style>
+  html, body { margin: 0; width: 1500px; height: 500px; overflow: hidden; background: #070404; }
+  canvas { position: absolute; inset: 0; }
+  .title { position: absolute; left: 48px; top: 26px; width: 620px; text-align: center; font-family: "Barlow Condensed", sans-serif; color: #f2ece2; }
+  h1 { margin: 0; display: flex; flex-direction: column; align-items: center; line-height: .9; font-family: Anton, Impact, sans-serif; font-weight: 400; text-transform: uppercase; }
+  .btc { font-size: 126px; letter-spacing: .05em; padding-left: .05em; background: linear-gradient(180deg, #fff0bf 6%, #ffb02e 46%, #c8650a 92%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 5px 0 #3a1c02) drop-shadow(0 0 30px rgba(247, 147, 26, .5)); }
+  .vs { font-family: "Barlow Condensed"; font-weight: 800; font-size: 26px; color: #fff; letter-spacing: .3em; padding-left: .3em; margin: 4px 0 4px; text-shadow: 0 2px 8px #000; }
+  .sing { font-size: 60px; letter-spacing: .14em; padding-left: .14em; background: linear-gradient(180deg, #f4f6fa 10%, #8f959f 52%, #e8ecf2 60%, #565b64 95%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 3px 0 #26060a) drop-shadow(0 0 18px rgba(255, 35, 20, .85)); }
+  .tag { display: inline-block; white-space: nowrap; margin-top: 14px; padding: 4px 34px 4px calc(34px + .3em); font-size: 20px; font-weight: 900; letter-spacing: .3em; color: #d9fbff; text-shadow: 0 0 10px #22d3ff, 0 0 22px #7a3cff, 2px 0 0 rgba(150, 60, 255, .75), -2px 0 0 rgba(0, 220, 255, .55), 0 2px 6px #000; background: linear-gradient(90deg, transparent, rgba(14, 6, 34, .85) 16%, rgba(14, 6, 34, .85) 84%, transparent); }
+  .decrypt { width: 360px; margin: 10px auto 0; }
+  .decrypt label { display: block; font-size: 14px; font-weight: 800; letter-spacing: .28em; color: #ff8a96; text-shadow: 0 0 8px rgba(255, 59, 110, .8), 0 1px 2px #000; }
+  .decrypt label b { margin-left: 6px; color: #fff; letter-spacing: .06em; font-size: 17px; }
+  .bar { position: relative; height: 10px; margin-top: 4px; background: rgba(10, 8, 7, .7); border: 1px solid rgba(255, 110, 140, .7); }
+  .bar i { display: block; width: 87%; height: 100%; background: linear-gradient(90deg, #6a3cff, #ff3b6e); box-shadow: 0 0 14px #ff3b6e; }
+  .bar::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), rgba(0, 0, 0, .6) calc(10% - 1px) 10%); }
+  .cta { position: absolute; right: 40px; bottom: 30px; padding: 9px 22px 9px calc(22px + .24em); font-family: "Barlow Condensed"; font-weight: 900; font-size: 22px; letter-spacing: .24em; color: #1a0c02; background: linear-gradient(180deg, #ffc04d, #f7931a 60%, #d9750a); border: 2px solid #ffd36a; box-shadow: 0 0 22px rgba(247, 147, 26, .6), 0 4px 0 #3a1c02; }
+  .cta span { font-size: 15px; margin-left: 8px; }
+</style></head>
+<body>
+<canvas id="c" width="1500" height="500"></canvas>
+<div class="title">
+  <h1><span class="btc">Bitcoin</span><span class="vs">vs</span><span class="sing">The Singularity</span></h1>
+  <div class="tag">THE SINGULARITY IS RUNNING QUANTUM</div>
+  <div class="decrypt"><label>QUANTUM DECRYPTION <b>87%</b></label><div class="bar"><i></i></div></div>
+</div>
+<div class="cta">PLAY FREE IN YOUR BROWSER<span>▶</span></div>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const c = document.getElementById('c'), ctx = c.getContext('2d');
+  const W = 1500, H = 500;
+  const art = await loadImage('../../art-source/keyart.jpg');
+
+  // Soft, dark, blurred copy of the key art behind everything, so the left side has the same sky.
+  ctx.filter = 'blur(18px) brightness(0.42) saturate(1.2)';
+  ctx.drawImage(art, -60, -120, 1500 + 120, (1500 + 120) * 720 / 1280);
+  ctx.filter = 'none';
+
+  // Sharp key art on the right: squad, robots and the vortex.
+  const s = 0.74, aw = 1280 * s, ah = 720 * s, ax = W - aw + 10, ay = -22;
+  ctx.drawImage(art, ax, ay, aw, ah);
+
+  // Fade the art's left edge into the title side.
+  let g = ctx.createLinearGradient(ax - 10, 0, ax + 330, 0);
+  g.addColorStop(0, 'rgba(7,4,4,0.97)'); g.addColorStop(0.45, 'rgba(7,4,4,0.6)'); g.addColorStop(1, 'rgba(7,4,4,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, ax + 330, H);
+  ctx.fillStyle = 'rgba(7,4,4,0.55)'; ctx.fillRect(0, 0, ax, H);
+
+  // Warm glow behind the title, embers across the dark side.
+  g = ctx.createRadialGradient(380, 170, 20, 380, 170, 460);
+  g.addColorStop(0, 'rgba(247,120,26,0.20)'); g.addColorStop(1, 'rgba(247,120,26,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  drawEmbers(ctx, W, H, 140, 9, [0, 0, 900, 500]);
+
+  // Top and bottom vignette.
+  g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, 'rgba(0,0,0,0.45)'); g.addColorStop(0.18, 'rgba(0,0,0,0)');
+  g.addColorStop(0.78, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.6)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  await document.fonts.ready;
+  document.body.dataset.ready = '1';
+})();
+</script></body></html>

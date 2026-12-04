@@ -1,0 +1,79 @@
+<!doctype html>
+<!-- Profile picture, 1000x1000, safe inside the circle crop. ?laser=1 adds laser eyes. -->
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="fonts.css">
+<style>html,body{margin:0;background:#000}canvas{display:block}</style></head>
+<body><canvas id="c" width="1000" height="1000"></canvas>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const laser = new URLSearchParams(location.search).has('laser');
+  const c = document.getElementById('c'), ctx = c.getContext('2d');
+  const W = 1000, H = 1000, CX = 500, CY = 528, CR = 322;
+  const coin = await loadImage('../../art-source/coin_face.jpg');
+
+  // Backdrop: near-black with a burnt-orange floor glow.
+  let g = ctx.createRadialGradient(CX, CY, 0, CX, CY, 720);
+  g.addColorStop(0, '#2a0b06'); g.addColorStop(0.5, '#110504'); g.addColorStop(1, '#030101');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  g = ctx.createLinearGradient(0, 640, 0, H);
+  g.addColorStop(0, 'rgba(247,120,20,0)'); g.addColorStop(1, 'rgba(247,110,20,0.28)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  // The Singularity behind the coin.
+  drawVortex(ctx, CX, CY - 8, 470, 11, 1);
+
+  // Embers.
+  drawEmbers(ctx, W, H, 110, 5);
+
+  // Coin: shadow, orange rim glow, then the face.
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 60; ctx.shadowOffsetY = 18;
+  ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(CX, CY, CR, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.shadowColor = 'rgba(255,150,30,0.95)'; ctx.shadowBlur = 70;
+  ctx.strokeStyle = 'rgba(255,190,70,0.9)'; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.arc(CX, CY, CR + 2, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+  ctx.save();
+  ctx.beginPath(); ctx.arc(CX, CY, CR, 0, Math.PI * 2); ctx.clip();
+  ctx.filter = 'contrast(1.12) saturate(1.15)';
+  const sx = 511 - 497, sy = 512 - 497;
+  ctx.drawImage(coin, sx, sy, 994, 994, CX - CR, CY - CR, CR * 2, CR * 2);
+  ctx.filter = 'none';
+  // Red key light from the vortex, top right; deep shade bottom left.
+  g = ctx.createLinearGradient(CX + CR, CY - CR, CX - CR, CY + CR);
+  g.addColorStop(0, 'rgba(255,40,20,0.30)'); g.addColorStop(0.45, 'rgba(255,40,20,0)');
+  g.addColorStop(1, 'rgba(20,4,0,0.45)');
+  ctx.fillStyle = g; ctx.fillRect(CX - CR, CY - CR, CR * 2, CR * 2);
+  ctx.restore();
+
+  if (laser) {
+    const eyes = [[-196, 61], [199, 61]].map(([x, y]) => [CX + x / 497 * CR, CY + y / 497 * CR]);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [ex, ey] of eyes) {
+      const dir = ex < CX ? -1 : 1;
+      const tx = ex + dir * 900, ty = ey - 330;
+      for (const [w, col, blur] of [[46, 'rgba(255,20,10,0.35)', 50], [20, 'rgba(255,40,20,0.8)', 30], [7, 'rgba(255,230,210,1)', 10]]) {
+        ctx.lineCap = 'round'; ctx.strokeStyle = col; ctx.lineWidth = w;
+        ctx.shadowColor = 'rgba(255,20,10,1)'; ctx.shadowBlur = blur;
+        ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(tx, ty); ctx.stroke();
+      }
+      const fl = ctx.createRadialGradient(ex, ey, 0, ex, ey, 90);
+      fl.addColorStop(0, 'rgba(255,255,255,1)'); fl.addColorStop(0.2, 'rgba(255,90,60,0.9)'); fl.addColorStop(1, 'rgba(255,0,0,0)');
+      ctx.fillStyle = fl; ctx.shadowBlur = 0;
+      ctx.beginPath(); ctx.arc(ex, ey, 90, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,150,120,0.6)';
+      ctx.fillRect(ex - 60, ey - 1.5, 120, 3); ctx.fillRect(ex - 1.5, ey - 60, 3, 120);
+    }
+    ctx.restore();
+  }
+
+  // Edge vignette so it sits well in a circle.
+  g = ctx.createRadialGradient(CX, H / 2, 380, CX, H / 2, 720);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.75)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  document.body.dataset.ready = '1';
+})();
+</script></body></html>

@@ -116,6 +116,8 @@ src/render/     procedural textures, geometry merging, effects, viewmodel, post-
 src/game/       waves, combat, pickups, debug hooks
 src/ui/         HUD, button prompts and styles
 tools/          prepare_assets.py (rebuilds public/assets from art-source; needs Pillow), music tools
+tools/social/   sources for the social images; node tools/social/render.cjs writes social/
+social/         profile picture (pfp.png, pfp-laser-eyes.png, 1000x1000) and banner (banner.png, 1500x500)
 ```
 
 For later co-op: combatants extend `Actor` (id + `serialize()`), the player is driven by a plain
