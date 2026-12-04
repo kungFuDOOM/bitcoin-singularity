@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { coinBackTexture } from '../render/textures.js';
 import { phaseFaceTextures } from '../render/quantumTextures.js';
+import { rimLit } from '../render/surface.js';
 
 /** Shared character materials; call once after assets are loaded. */
 export function makeCharacterMaterials(assets, mats, metalEnv) {
@@ -15,7 +16,7 @@ export function makeCharacterMaterials(assets, mats, metalEnv) {
   const pf = phaseFaceTextures(assets.robotFace, assets.robotGlow);
   const phaseFace = robotFace.clone();
   phaseFace.setValues({ map: pf.map, emissiveMap: pf.glow, emissiveIntensity: 3.4 });
-  return {
+  const M = {
     gold: std({ color: 0xf0a81e, metalness: 0.72, roughness: 0.33, emissive: 0x3a1f00 }),
     orange: std({ color: 0xee8c12, metalness: 0.2, roughness: 0.5, emissive: 0x351600 }),
     faceFront: face(assets.coinFace),
@@ -44,4 +45,11 @@ export function makeCharacterMaterials(assets, mats, metalEnv) {
     phaseGlow: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.08, 1.7, 2.3), vertexColors: true }),
     violetGlow: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 0.22, 2.5), vertexColors: true }),
   };
+  // back-light: cold on the machines, warm on the coins, so both read against the haze
+  for (const k of ['armor', 'gunmetal', 'sentinelArmor']) rimLit(M[k], 0x8cc4ff, k === 'gunmetal' ? 0.55 : 0.8);
+  rimLit(M.phaseArmor, 0x66e0ff, 0.9);
+  for (const k of ['gold', 'orange']) rimLit(M[k], 0xffd27a, 0.6);
+  for (const k of ['helmetShell', 'helmet']) rimLit(M[k], 0xc8dcb0, 0.35);
+  rimLit(M.faceBack, 0xffd27a, 0.35);
+  return M;
 }

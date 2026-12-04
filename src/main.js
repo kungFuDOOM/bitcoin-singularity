@@ -6,6 +6,7 @@ import { FX } from './render/fx.js';
 import { Viewmodel } from './render/viewmodel.js';
 import { World, FIRES } from './world/world.js';
 import { createSky } from './world/sky.js';
+import { ActorShadows } from './world/atmosFx.js';
 import { makeCharacterMaterials } from './entities/materials.js';
 import { Input, idleCommand } from './core/input.js';
 import { TouchControls, IS_HANDHELD } from './core/touch.js';
@@ -66,6 +67,7 @@ async function boot() {
   M.glowTex = fx.glowTex;
   const viewmodel = new Viewmodel(M, envMap);
   pipeline.setup(scene, camera, viewmodel.scene, viewmodel.camera);
+  const actorShadows = new ActorShadows(scene);
   const audio = new Audio();
   const music = new Music(null, null, { maxVoices: IS_HANDHELD ? 88 : 112 });
   music.prepare(); // instruments are synthesised in the background, ready for the first gesture
@@ -223,6 +225,7 @@ async function boot() {
       world.update(time, camera);
       world.quantum.setRecovered(game.decrypt);
       game.core.update(dt, time, fx);
+      actorShadows.update([...game.teammates, ...game.enemies].filter((a) => a.alive), world.collision);
       fx.update(dt, camera.position);
       const p = game.player;
       audio.update(dt, { x: p.pos.x, z: p.pos.z, yaw: p.yaw }, game.core.pos, game.core.alive);

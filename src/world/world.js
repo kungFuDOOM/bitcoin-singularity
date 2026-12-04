@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Builder, cyl, rbox, torus, limb } from '../render/builder.js';
 import { toTexture } from '../render/textures.js';
+import { grounded } from '../render/surface.js';
+import { contactShadows, Motes } from './atmosFx.js';
 import { Collision } from './collision.js';
 import { createSky, FOG_COLOR, SUN_DIR } from './sky.js';
 import { QuantumProps } from './quantumProps.js';
@@ -32,7 +34,7 @@ export class World {
 
     this.sky = createSky();
     scene.add(this.sky);
-    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.012);
+    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0112);
 
     this.lights();
     const b = new Builder();
@@ -45,20 +47,25 @@ export class World {
     this.quantum = new QuantumProps(this.root, this.collision, mats);
     this.rubble();
     this.fireLights();
+    this.root.add(contactShadows(this.collision.boxes));
+    this.motes = new Motes();
+    this.root.add(this.motes.points);
   }
 
   lights() {
-    this.scene.add(new THREE.HemisphereLight(0xb6a8b4, 0x4a3626, 1.3));
-    const sun = new THREE.DirectionalLight(0xffa862, 3.4);
+    // warm low sun against a cool sky fill: the teal/orange split starts in the lighting
+    this.scene.add(new THREE.HemisphereLight(0x96aace, 0x553a28, 1.4));
+    const sun = new THREE.DirectionalLight(0xffa258, 4.1);
     sun.position.copy(SUN_DIR).multiplyScalar(90);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const c = sun.shadow.camera;
     c.left = -62; c.right = 62; c.top = 62; c.bottom = -62; c.near = 10; c.far = 200;
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.05;
+    sun.shadow.bias = -0.00025;
+    sun.shadow.normalBias = 0.045;
+    sun.shadow.radius = 1.6;
     this.scene.add(sun, sun.target);
-    const fill = new THREE.DirectionalLight(0x6f8cc8, 0.95);
+    const fill = new THREE.DirectionalLight(0x5f94cc, 1.15);
     fill.position.set(40, 30, -30);
     this.scene.add(fill);
   }
@@ -380,13 +387,13 @@ export class World {
     const b = new Builder();
     for (const [x, y, z, s] of FIRES) {
       for (let i = 0; i < 14; i++) b.box(m.char, r.range(0.5, 1.1) * s, 0.1, 0.13, x + r.range(-0.5, 0.5) * s, y - 0.2 + r() * 0.2, z + r.range(-0.5, 0.5) * s, { ry: r() * 3, rz: r.range(-0.5, 0.5) });
-      for (let i = 0; i < 10; i++) b.box(m.ember, 0.12, 0.06, 0.12, x + r.range(-0.55, 0.55) * s, y - 0.22 + r() * 0.12, z + r.range(-0.55, 0.55) * s, { ry: r() * 3 });
+      for (let i = 0; i < 10; i++) b.box(m.ember, 0.12, 0.06, 0.12, x + r.range(-0.55, 0.55) * s, y - 0.22 + r() * 0.12, z + r.range(-0.55, 0.55) * s, { ry: r() * 3, tint: 0xa8a098 });
     }
     b.build(this.root, { cast: false });
     this.lightsFire = FIRES.slice(0, 5).map(([x, y, z, s]) => {
-      const l = new THREE.PointLight(0xff6a1e, 30 * s, 18, 1.8);
-      l.position.set(x, y + 1.3, z);
-      l.userData.base = 30 * s;
+      const l = new THREE.PointLight(0xff651a, 20 * s, 18, 1.8);
+      l.position.set(x, y + 1.6, z);
+      l.userData.base = 20 * s;
       this.scene.add(l);
       return l;
     });
@@ -396,6 +403,7 @@ export class World {
     this.sky.position.copy(camera.position);
     this.sky.material.uniforms.time.value = t;
     this.quantum.update(t);
+    this.motes.update(t);
     this.lightsFire.forEach((l, i) => {
       l.intensity = l.userData.base * (0.8 + 0.2 * Math.sin(t * 11 + i * 3) + 0.15 * Math.sin(t * 27 + i) + Math.random() * 0.08);
     });
@@ -412,7 +420,7 @@ function flatRing(inner, outer, seg) {
 
 const plainCache = new Map();
 function plain(mat) {
-  if (!plainCache.has(mat)) { const c = mat.clone(); c.vertexColors = false; plainCache.set(mat, c); }
+  if (!plainCache.has(mat)) { const c = mat.clone(); c.vertexColors = false; c.userData = {}; grounded(c); plainCache.set(mat, c); }
   return plainCache.get(mat);
 }
 

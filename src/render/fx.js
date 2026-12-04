@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { rand, TAU } from '../core/utils.js';
-import { radialTexture, smokeTexture, bulletHoleTexture } from './textures.js';
+import { radialTexture, smokeTexture, bulletHoleTexture, flameTexture } from './textures.js';
 import { FOG_COLOR } from '../world/sky.js';
 import { glyphAtlas, GLYPH_CELLS, CYAN, VIOLET } from './quantumTextures.js';
 
@@ -91,7 +91,11 @@ export class FX {
     this.smoke = new Particles(900, smokeTexture(), false);
     this.glow = new Particles(1600, this.glowTex, true);
     this.code = new Particles(700, glyphAtlas(), true, GLYPH_CELLS);
-    scene.add(this.smoke.mesh, this.glow.mesh, this.code.mesh);
+    // flames blend normally: however many overlap, they never add up to a white-out
+    this.flame = new Particles(420, flameTexture(), false);
+    this.flame.mesh.material.uniforms.fogColor.value = new THREE.Color(0.5, 0.2, 0.1);
+    this.flame.mesh.renderOrder = 2;
+    scene.add(this.smoke.mesh, this.flame.mesh, this.glow.mesh, this.code.mesh);
 
     const tracerGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2);
     this.tracers = Array.from({ length: 160 }, () => {
@@ -125,7 +129,7 @@ export class FX {
     this.lights = Array.from({ length: 3 }, () => { const l = new THREE.PointLight(0xffffff, 0, 16, 1.8); scene.add(l); return { l, life: 0, max: 1, power: 0 }; });
     this.emitT = 0;
     this.ambientT = 0;
-    for (let i = 0; i < 160; i++) this.fireStep(0.07, i * 0.07);
+    for (let i = 1; i <= 160; i++) this.fireStep(0.07, i * 0.07);
   }
 
   flashLight(pos, color, power, time) {
@@ -264,14 +268,26 @@ export class FX {
     this.emitT += dt;
     if (this.emitT < 0.065) return;
     this.emitT = 0;
+    // while pre-warming, short-lived flames start as old as their step, or they would all pile up at once
+    const old = preAge ? (160 - Math.round(preAge / 0.07)) * 0.065 : 0;
     for (const [x, y, z, s] of this.fires) {
+      // outer tongues in deep orange, a smaller hotter heart, and a faint glow round both
       for (let i = 0; i < 2; i++) {
-        this.glow.emit({
-          x: x + rand(-0.45, 0.45) * s, y: y + rand(-0.1, 0.2), z: z + rand(-0.45, 0.45) * s, vx: rand(-0.2, 0.2), vy: rand(0.9, 2.1) * s, vz: rand(-0.2, 0.2),
-          life: rand(0.35, 0.8), s0: rand(0.5, 0.85) * s, s1: 0.08, fadeIn: 0.2, a: 0.5, r: 2.1, g: rand(0.36, 0.78), b: 0.05,
+        this.flame.emit({
+          age: old,
+          x: x + rand(-0.48, 0.48) * s, y: y + rand(0.05, 0.3), z: z + rand(-0.48, 0.48) * s, vx: rand(-0.15, 0.25), vy: rand(0.7, 1.7) * s, vz: rand(-0.15, 0.15),
+          life: rand(0.35, 0.75), s0: rand(0.75, 1.15) * s, s1: 0.2 * s, fadeIn: 0.15, a: 0.85, rot: rand(-0.25, 0.25), spin: rand(-0.4, 0.4),
+          r: rand(1.15, 1.6), g: rand(0.2, 0.38), b: 0.025,
         });
       }
-      if (Math.random() < 0.12) this.glow.emit({ x, y: y + 0.5, z, vx: rand(-0.6, 0.8), vy: rand(1.5, 3.5), vz: rand(-0.6, 0.6), life: rand(1, 2.4), s0: 0.06, s1: 0.02, r: 5, g: 2, b: 0.4 });
+      this.flame.emit({
+          age: old,
+        x: x + rand(-0.25, 0.25) * s, y: y + rand(0, 0.12), z: z + rand(-0.25, 0.25) * s, vy: rand(0.4, 1) * s,
+        life: rand(0.25, 0.45), s0: rand(0.45, 0.65) * s, s1: 0.15 * s, fadeIn: 0.2, a: 0.8, rot: rand(-0.2, 0.2),
+        r: 1.9, g: rand(0.72, 0.95), b: 0.14,
+      });
+      if (Math.random() < 0.5) this.glow.emit({ age: old, x, y: y + 0.45 * s, z, vy: rand(0.3, 0.8), life: rand(0.4, 0.8), s0: 1.7 * s, s1: 2.1 * s, fadeIn: 0.3, a: 0.075, r: 1.6, g: 0.42, b: 0.05 });
+      if (Math.random() < 0.12) this.glow.emit({ age: old, x, y: y + 0.5, z, vx: rand(-0.6, 0.8), vy: rand(1.5, 3.5), vz: rand(-0.6, 0.6), life: rand(1, 2.4), s0: 0.06, s1: 0.02, r: 4, g: 1.4, b: 0.25 });
       if (Math.random() < 0.3) {
         const age = preAge ? rand(0, 5) : 0, vx = rand(0.35, 0.9), vy = rand(1.1, 1.9);
         this.smoke.emit({
@@ -294,6 +310,7 @@ export class FX {
     this.fireStep(dt);
     this.ambient(dt, center);
     this.smoke.update(dt);
+    this.flame.update(dt);
     this.glow.update(dt);
     this.code.update(dt);
     for (const t of this.tracers) {
