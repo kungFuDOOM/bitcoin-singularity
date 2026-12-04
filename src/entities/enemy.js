@@ -63,7 +63,7 @@ export class Enemy extends Actor {
     for (const f of foes) {
       const d = this.pos.distanceTo(f.pos);
       const v = d < 55 && game.world.collision.visible(eye, f.center());
-      const s = d * (f === game.player ? 0.8 : 1) + (v ? 0 : 30) - (f === this.target ? 4 : 0);
+      const s = d * (f.kind === 'player' ? 0.8 : 1) + (v ? 0 : 30) - (f === this.target ? 4 : 0);
       if (s < score) { score = s; best = f; los = v; }
     }
     this.target = best;
@@ -104,7 +104,7 @@ export class Enemy extends Actor {
     const speed = this.T.speed * (this.mode === 'strafe' ? 0.7 : this.mode === 'cover' ? 1.25 : 1) * (this.stagger > 0 ? 0.15 : 1);
     this.navigate(game, this.goal, speed, dt, this.mode === 'advance' ? 1.1 : 0.9);
     this.separate(game.enemies, dt);
-    this.separate([game.player], dt);
+    this.separate(game.humans(), dt);
 
     const hs = Math.hypot(this.vel.x, this.vel.z);
     let face = this.yaw;
@@ -153,6 +153,7 @@ export class Enemy extends Actor {
     this.arrive = 0.35;
     game.fx.glitch(this.center(), 0.9, 18);
     game.audio.play('glitch', to, 0.9);
+    game.emit('jump', this.id, to);
     this.sync(0);
     return ghost;
   }
@@ -175,7 +176,7 @@ export class Enemy extends Actor {
     const lead = (muzzle.distanceTo(aim) / this.T.boltSpeed) * rand(0, 0.7);
     aim.addScaledVector(t.vel, lead);
     const dir = aim.sub(muzzle).normalize();
-    const s = this.T.spread * (t === game.player && game.player.sprinting ? 1.6 : 1);
+    const s = this.T.spread * (t.sprinting ? 1.6 : 1);
     dir.x += rand(-s, s); dir.y += rand(-s, s) * 0.7; dir.z += rand(-s, s);
     dir.normalize();
     game.spawnBolt(muzzle, dir, this.T.boltSpeed, this.T.damage, this);

@@ -40,6 +40,8 @@ export class Player extends Actor {
     this.god = this.god || false;
     this.dryT = 0;
     this.overT = 0;
+    this.downT = 0; // seconds until an online revive
+    this.tally = { kills: 0, waves: 0 }; // this human's own, for player stats
   }
 
   get reloading() { return this.reloadT > 0; }
