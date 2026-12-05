@@ -193,6 +193,14 @@ node tools/trailer/make_trailer.cjs --cut push --workers 4     # the ten-waves c
 
 The cuts (score, shot list, district cards, kicker lines, end card) are `CUTS` in `make_trailer.cjs`.
 
+`trailer/social/` holds clips for social media, cut from the trailers' clean footage: five
+10–18 second clips (the ten districts, the Warden, destroying the core, the 8 HP escape,
+Quantum Overcharge), each as vertical 9:16 for TikTok, Reels and Shorts, and square 1:1 for X
+and Instagram. Each has a title band, an end slate with playbvs.xyz, and audio at about
+-14 LUFS. `trailer/social/stills/` has 14 clean 1080p screenshots. Rebuild with
+`python3 tools/trailer/social/build.py` after full renders of the cuts it uses (clip list in
+`tools/trailer/social/clips.json`).
+
 | File | Role |
 | --- | --- |
 | `tools/trailer/make_trailer.cjs` | Runs everything: score, capture, effects, titles, ffmpeg edit. `--shots a,b` re-captures some shots, `--skip-capture` re-edits, `--work`/`--out` set paths |

@@ -1,0 +1,7 @@
+[
+ {"id":"01-ten-districts","cut":"push","mp4":"bitcoin-vs-the-singularity-ten-waves-trailer.mp4","t0":0.0,"t1":15.2,"kick":"NEW MAP","title":"10 WAVES<br/>10 <em class='c'>DISTRICTS</em><br/>1 <em class='r'>CORE</em>","size":112},
+ {"id":"02-warden-boss","cut":"push","mp4":"bitcoin-vs-the-singularity-ten-waves-trailer.mp4","t0":22.6,"t1":31.0,"kick":"WAVE 9 BOSS","title":"FACE THE<br/><em class='r'>WARDEN</em>","size":130},
+ {"id":"03-destroy-the-core","cut":"push","mp4":"bitcoin-vs-the-singularity-ten-waves-trailer.mp4","t0":31.0,"t1":46.0,"kick":"WAVE 10","title":"BREAK THE GATE<br/>KILL THE <em class='r'>CORE</em>","size":108},
+ {"id":"04-8hp-escape","cut":"survival","mp4":"bitcoin-vs-the-singularity-survival-trailer.mp4","t0":10.98,"t1":26.76,"kick":"SQUAD DOWN","title":"8 HP<br/>13 MACHINES<br/><em>RUN</em>","size":118},
+ {"id":"05-quantum-overcharge","cut":"gameplay","mp4":"bitcoin-vs-the-singularity-gameplay-trailer.mp4","t0":0.0,"t1":10.73,"kick":"GRAB THE QUBIT","title":"QUANTUM<br/><em class='c'>OVERCHARGE</em>","size":118}
+]

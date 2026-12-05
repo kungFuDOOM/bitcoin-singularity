@@ -1,0 +1,49 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;0,900;1,900&display=block">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{background:transparent;font-family:"Barlow Condensed",sans-serif;color:#fff;overflow:hidden}
+#head{position:absolute;left:0;right:0;top:0;text-align:center;display:flex;flex-direction:column;justify-content:center;background:radial-gradient(ellipse at 50% 0%,#2a1206 0%,#0a0605 70%);border-bottom:5px solid #f7931a;box-shadow:0 10px 30px rgba(0,0,0,.7)}
+#head small{display:block;font-weight:800;letter-spacing:.34em;padding-left:.34em;color:#f7931a;text-shadow:0 2px 6px #000}
+#head h1{font-weight:900;font-style:italic;letter-spacing:.03em;line-height:.92;text-shadow:0 5px 0 rgba(0,0,0,.55),0 0 30px rgba(0,0,0,.6)}
+#head h1 em{color:#f7931a;font-style:italic}
+#head h1 em.c{color:#6fe9ff;text-shadow:0 0 22px #22d3ff,0 5px 0 rgba(0,0,0,.5)}
+#head h1 em.r{color:#ff4a30;text-shadow:0 0 22px rgba(255,40,20,.8),0 5px 0 rgba(0,0,0,.5)}
+#tagb{position:absolute;left:0;right:0;text-align:center;font-weight:800;letter-spacing:.2em;padding-left:.2em;color:rgba(255,226,176,.9);text-shadow:0 2px 6px #000}
+#slate{position:absolute;inset:0;background:#0b0705;display:none}
+#slate .art{position:absolute;inset:0;background:url("../../../public/assets/keyart.jpg") center/cover no-repeat}
+#slate::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,5,4,.9) 0%,rgba(8,5,4,.35) 34%,rgba(8,5,4,.45) 52%,rgba(8,5,4,.92) 70%,rgba(8,5,4,.98) 100%)}
+#slate>div{position:absolute;left:0;right:0;text-align:center;z-index:1}
+.btc{font-weight:900;letter-spacing:.05em;padding-left:.05em;background:linear-gradient(180deg,#ffe8a6 8%,#ffb02e 46%,#c8650a 92%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 5px 0 #3a1c02) drop-shadow(0 0 30px rgba(247,147,26,.5));line-height:.9}
+.vs{font-weight:900;letter-spacing:.5em;padding-left:.5em;text-shadow:0 2px 10px #000}
+.sing{font-weight:900;letter-spacing:.14em;padding-left:.14em;background:linear-gradient(180deg,#f4f6fa 10%,#8f959f 52%,#e8ecf2 60%,#565b64 95%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 0 #26060a) drop-shadow(0 0 22px rgba(255,35,20,.85));line-height:.95}
+.btn{display:inline-block;font-weight:900;color:#160b02;background:linear-gradient(180deg,#ffc14a,#f08a0c);clip-path:polygon(18px 0,100% 0,calc(100% - 18px) 100%,0 100%);box-shadow:0 0 40px rgba(247,147,26,.5)}
+.url{font-weight:800;letter-spacing:.08em;text-shadow:0 2px 6px #000}
+.how{font-weight:700;letter-spacing:.24em;color:rgba(255,226,176,.8)}
+</style></head><body>
+<div id="head"><small></small><h1></h1></div><div id="tagb"></div>
+<div id="slate"><div class="art"></div>
+ <div id="logo"><div class="btc">BITCOIN</div><div class="vs">vs</div><div class="sing">THE SINGULARITY</div></div>
+ <div id="cta"><div class="btn">PLAY FREE IN YOUR BROWSER</div><p class="url">playbvs.xyz</p><p class="how">SOLO OR 4-PLAYER ONLINE CO-OP</p></div>
+</div>
+<script>
+window.card=(o)=>{
+  const W=innerWidth,H=innerHeight,v=H>W,$=(q)=>document.querySelector(q);
+  $('#head').style.display=o.slate?'none':'block';$('#tagb').style.display=o.slate?'none':'block';
+  $('#slate').style.display=o.slate?'block':'none';
+  if(o.slate){
+    $('#logo').style.top=(v?300:110)+'px';
+    $('.btc').style.fontSize=(v?190:150)+'px';$('.vs').style.fontSize=(v?44:34)+'px';$('.vs').style.margin=(v?'14px 0 8px':'8px 0 6px');$('.sing').style.fontSize=(v?92:80)+'px';
+    $('#cta').style.top=(v?1300:700)+'px';
+    $('.btn').style.cssText+=`;font-size:${v?46:38}px;letter-spacing:.18em;padding:${v?18:14}px ${v?54:46}px ${v?18:14}px calc(${v?54:46}px + .18em)`;
+    $('.url').style.fontSize=(v?58:44)+'px';$('.url').style.marginTop=(v?28:18)+'px';
+    $('.how').style.fontSize=(v?28:22)+'px';$('.how').style.marginTop=(v?14:8)+'px';
+    return;
+  }
+  $('#head').style.height=(v?480:300)+'px';$('#head').style.display='flex';$('#head').style.paddingTop=(v?60:0)+'px';
+  $('#head small').textContent=o.kick||'';$('#head small').style.fontSize=(v?36:30)+'px';$('#head small').style.marginBottom=(v?10:6)+'px';
+  $('#head h1').innerHTML=o.title;$('#head h1').style.fontSize=(v?(o.size||118)*0.92:(o.size||118)*0.6*(o.title.split('<br').length>2?0.95:1.15))+'px';
+  const t=$('#tagb');t.textContent=o.tag||'playbvs.xyz';t.style.fontSize=(v?34:28)+'px';t.style.bottom=(v?470:34)+'px';
+};
+window.ready=true;
+</script></body></html>
