@@ -19,12 +19,13 @@ import { Music } from './core/music.js';
 import { HUD } from './ui/hud.js';
 import { Game } from './game/game.js';
 import { setupDebug } from './game/debug.js';
-import { takePhantomReturn } from './profile/phantomReturn.js';
+import { takePhantomReturn, phantomWaiting } from './profile/phantomReturn.js';
+import { RESUME_KEY } from './profile/staleBuild.js';
 import { createStats, syncStats } from './profile/stats.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const phantomReturn = takePhantomReturn(); // first: it cleans the address bar
+const phantomReturn = takePhantomReturn(); // public/phantom-return.js already cleaned the address bar
 
 async function loadAssets() {
   const loader = new THREE.TextureLoader();
@@ -180,6 +181,8 @@ async function boot() {
   $('online').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); openOnline(); });
   const loadProfile = () => (profileLoading ||= import('./profile/screen.js').then((m) => (profile = m.createProfileScreen({
     inRoom: () => !!online?.info.role,
+    onTitle: () => game.state === 'title',
+    playing: () => game.state === 'playing',
     onChange: () => online?.profileChanged(),
   }))).catch((err) => { profileLoading = null; notice('COULD NOT LOAD THE PROFILE'); throw err; }));
   function openProfile() { audio.unlock(); loadProfile().then((s) => { if (game.state !== 'playing') s.open(); }).catch(console.error); }
@@ -292,7 +295,8 @@ async function boot() {
   setState('title');
   $('title').style.setProperty('--art', `url("${new URL(`${import.meta.env.BASE_URL}assets/keyart.jpg`, location.href).href}")`);
   debug.start();
-  if (phantomReturn) loadProfile().then((s) => s.handleReturn(phantomReturn)).catch(console.error);
+  if (phantomReturn || phantomWaiting()) loadProfile().then((s) => s.resumePhantom(phantomReturn)).catch(console.error);
+  try { if (sessionStorage.getItem(RESUME_KEY)) { sessionStorage.removeItem(RESUME_KEY); openProfile(); } } catch { /* storage blocked */ }
   syncStats();
   // test hooks: ?host=1 opens a room, ?join=CODE joins one (?name=Foo sets the display name)
   if (params.get('host') === '1') loadOnline().then((s) => s.host()).catch(console.error);

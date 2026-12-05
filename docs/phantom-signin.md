@@ -17,11 +17,17 @@ The backend is **on in the production build**: `.env.production` points it at th
 | `src/profile/username.js`, `nameFilterData.json` | Name rules and word lists. |
 | `src/net/profileName.js` | The saved name and the guest default; `cleanName` for names from other players. |
 | `src/profile/wallet.js` | The signed-in wallet as remembered on this device. |
-| `src/profile/phantom.js` | Injected wallet, the Sign in with Solana message, local ed25519 check. |
-| `src/profile/phantomLink.js`, `phantomReturn.js`, `nacl.js`, `base58.js` | Phone sign-in through Phantom's deeplinks. |
+| `src/profile/phantom.js` | Injected wallet, the Sign in with Solana message, standalone detection, local ed25519 check. |
+| `src/profile/phantomLink.js`, `nacl.js`, `base58.js` | Phone sign-in through Phantom's deeplinks: links, encryption, callbacks, expiry, relay calls. No DOM. |
+| `src/profile/phantomHandoff.js` | The home-screen app path: the app's handoff, Safari finishing alone, the sealed refresh token. No DOM. |
+| `src/profile/phantomSheet.js` | The status sheet, the waiting and polling, what the page does on return. |
+| `src/profile/phantomDiag.js` | Step-specific messages and the diagnostic code. |
+| `public/phantom-return.js`, `src/profile/phantomReturn.js` | Takes the callback out of the address bar before any other script; parameter and storage names. |
+| `src/profile/staleBuild.js`, `vite.config.js` | Reloads before a sign-in if a newer build is live. |
 | `src/profile/stats.js` | Solo and co-op stats. |
 | `src/profile/config.js`, `backend.js` | The Supabase side. |
 | `supabase/migrations/20261204_bvs_profiles.sql`, `20261204_bvs_profiles_hardening.sql` | The database (both applied). |
+| `supabase/migrations/20261204_bvs_phantom_relay.sql` | The relay for phone sign-ins. **Apply before this ships.** |
 
 ## The flows
 
@@ -29,20 +35,97 @@ The backend is **on in the production build**: `.env.production` points it at th
 Solana message: domain `location.host`, `URI: location.origin`, a random nonce, `Issued At`, an `Expiration Time` 10 minutes
 later and `Chain ID: solana:mainnet` (Supabase accepts only `solana:(main|dev|test|local)net` or no line at all).
 
-**Phones without an injected wallet:**
+**Phones without an injected wallet, in a browser (Safari, Chrome):**
 
 1. The tap on **Sign in with Phantom** makes a one-time x25519 key and id, saves them in `localStorage`
    (`bvs.phantom.pending`, 10 minutes) and follows `phantom.com/ul/v1/connect`.
-2. Phantom returns to `origin + pathname` with `?bvs_phantom=<id>` and an encrypted `{public_key, session}`. The page removes
-   the parameters from the address bar at once, builds the message and shows **Sign in Phantom**. A second tap is required.
+2. Phantom returns to `origin + pathname` with `?bvs_phantom=<id>` and an encrypted `{public_key, session}`.
+   `public/phantom-return.js` removes the parameters from the address bar at once. The page builds the message and shows
+   **Sign in Phantom**. A second tap is required.
 3. That follows `phantom.com/ul/v1/signMessage`; the page comes back with an encrypted signature, checks wallet, nonce and
-   expiry, and the signature. The trip state is wiped on success, failure or expiry, so a callback can't be replayed.
+   expiry, and signs in with Supabase (a build without a backend only checks the signature itself). The trip state is wiped
+   on success, failure, cancel or expiry, so a callback can't be applied twice.
 
-The return must land in the same browser that started. If Phantom returns somewhere else, the player is told to try again.
+If Phantom returns to a *different* browser (one without the key), that page leaves the still-encrypted answer in the relay,
+shows a check code and says to go back. The page that started polls and carries on. This needs the backend.
 
-**iPhone home-screen app:** Phantom's redirect opens Safari, which has separate storage. PokeJam bridges that with a server
-relay; BVS has none, so the screen says "Open playbvs.xyz in Safari to sign in with Phantom". A sign-in done in
-Safari does not carry over to the home-screen app. (This is so with the backend on too.)
+## The home-screen app (iPhone): Safari finishes, the app collects
+
+Ported from PokeJam. Phantom's redirect opens Safari, which has separate storage, so Safari does the whole sign-in and the
+app only collects the result.
+
+1. **App, on the tap.** Makes a fresh *dapp* x25519 key for Phantom, a separate *handoff* x25519 key and a random handoff id.
+   It keeps only `{id, handoff secret, returnTo, expiresAt}` in `localStorage` (`bvs.phantom.handoff`, 10 minutes), so an iOS
+   reload loses nothing. The connect `redirect_link` carries `bvs_phantom` (trip id), `bvs_h` (handoff id), `bvs_hk` (handoff
+   **public** key) and `bvs_ds` (the dapp secret for this trip only). The app shows "Approve in Phantom. It finishes in
+   Safari, then come back here." with a 4-character check code, and polls the relay every 2.5 s and on
+   `visibilitychange`, `pageshow` and `focus`.
+2. **Safari lands.** The parameters are stripped first. Safari decrypts the connect answer with `bvs_ds`, keeps the trip in
+   its own `localStorage` (`bvs.phantom.landing`, 10 minutes) and shows **Sign in Phantom** and the same check code.
+3. **Second trip.** The tap follows `signMessage`; its `redirect_link` repeats the handoff parameters. Safari checks wallet,
+   nonce and expiry and calls `signInWithWeb3` on a **throwaway client** (memory storage, `persistSession: false`,
+   `autoRefreshToken: false`, `detectSessionInUrl: false`).
+4. **Hand-over.** Safari seals `{rt: <refresh token>}` to the handoff public key with a one-use key and a fresh nonce, and puts
+   `{k, n, d}` in the relay under the handoff id. It **never signs out**: that would revoke the session the app is about to
+   use. It says "Signed in — go back to Bitcoin vs The Singularity on your home screen."
+5. **App restores.** It takes the row (deleted by the read), wipes its handoff, opens the box, calls
+   `supabase.auth.refreshSession` (one restore at a time), saves the wallet as server-verified, loads the account name and
+   stats and reopens the profile.
+
+Cancel, failure and expiry wipe both sides. If Safari fails or the player cancels there, it leaves an error code in the relay
+so the app stops waiting.
+
+**Honest note about iOS:** Phantom's return link **always opens Safari**, never the home-screen app, and nothing here can
+change that. The player has to switch back to the home-screen app **by hand**; it picks the sign-in up within a few seconds.
+
+## The relay and security
+
+- `bvs_phantom_relay` holds ciphertext or a numeric code only; the SQL refuses anything else. Rows expire after 5 minutes,
+  are deleted when read (an expired one is ignored, and purged by the next relay call), the first write wins, and clients can
+  only call `bvs_relay_put` and `bvs_relay_take`. Caps: 4 KB a row, 20 live rows per client (an md5 of the IP, gone with the
+  row), 5,000 overall.
+- The handoff secret never leaves the app, and the refresh token never travels in the clear.
+- The dapp secret is never sent to the relay, but it is part of the address Phantom opens, so the web host (GitHub Pages)
+  receives it along with that trip's encrypted answer. It only decrypts that one trip and can sign nothing.
+- **Residual risk (phishing):** someone who builds a link with *their own* handoff key and gets a player to approve it in
+  Phantom would receive that player's session. The check code is the mitigation: a player who didn't just start a sign-in in
+  their home-screen app has no matching code. Keep it on both screens.
+- Phantom's `errorMessage` is dropped, never shown.
+
+## Diagnostic codes
+
+A failure shows a plain sentence and a small code:
+
+    BVS-<step>[-<HTTP status>-<reason>] · <app|safari|tab> · sa:<nav|standalone|minimal-ui|no> · b<build>
+
+| Step | Meaning |
+| --- | --- |
+| `CN-READ`, `CN-PH` | Phantom's connect answer couldn't be read, or Phantom reported an error |
+| `SG-READ`, `SG-PH` | The same for signing |
+| `EXP`, `MIS`, `STATE` | Expired; wallet or nonce mismatch; saved state or return link unusable |
+| `CXL`, `PH-UNK` | Cancelled in Phantom; unknown error |
+| `W3-…` | Supabase refused the sign-in |
+| `RF-…` | The app couldn't use the handed-back token |
+| `HO-PUT`, `HO-PASS`, `HB-READ`, `UNK` | Safari couldn't write the relay; couldn't pass an answer on; the app couldn't open the box; unexpected |
+
+Reasons: `CHAIN`, `URI`, `DOMAIN`, `EXPIRED`, `SIG`, `RATE`, `NET`, `SRV`, `DISABLED`, `OTHER`. A code never contains keys,
+ids, addresses, tokens or server text.
+
+## Stale bundle guard
+
+An iOS home-screen app can resume old JavaScript from memory. The build writes `build-id.txt`. While the sign-in button is
+on screen from the title (never in a mission or a room, never with a sign-in under way), a differing id reloads the page once
+and reopens the profile. Network trouble is ignored. `npm run dev` never reloads.
+
+## Phone test steps (iPhone, home-screen app)
+
+Nothing here has been run against the real Phantom app. After applying the relay migration and deploying:
+
+1. Home-screen app: PROFILE, **Sign in with Phantom**. Phantom opens; the app shows the waiting text and a check code.
+2. Approve. Safari shows **Sign in Phantom** and the **same code**, with no `bvs_` parameters in the address bar.
+3. Tap it and approve. Safari says to go back to the home-screen app.
+4. Switch back by hand: signed in within a few seconds.
+5. Repeat, force-quitting the app between steps 1 and 4; and once tapping Cancel in Phantom.
 
 ## What "signed in" means without the backend
 
@@ -55,7 +138,8 @@ Names are unique only with the backend. Without it, two players can pick the sam
 
 ## The backend
 
-- **Applied:** both migration files above. They are run by hand, not by the build.
+- **Applied:** the two profile migrations. **Still to apply:** `20261204_bvs_phantom_relay.sql`. Migrations are run by hand,
+  not by the build. Without the relay, home-screen sign-in cannot finish.
 - **One manual step remains:** in
   [Auth > URL Configuration](https://supabase.com/dashboard/project/ksvfgxodbwfntqnahukn/auth/url-configuration),
   add `https://playbvs.xyz` and `https://playbvs.xyz/**` to **Redirect URLs**. The project is shared: don't remove
@@ -98,7 +182,8 @@ caps only stop nonsense. Trustworthy stats or leaderboards would need a server t
 ## Checks
 
 `node tools/test_username.mjs` covers the name rules, that the SQL word lists match `nameFilterData.json`, the NaCl port and
-the signature check. After editing the lists run `node tools/gen_name_filter_sql.mjs` (and re-apply the migration).
+the signature check. `node tools/test_phantom_home.mjs` covers the phone sign-in (no network), and
+`tools/test_phantom_relay.mjs` runs the relay SQL in PGlite (not a dependency; see the top of the file). After editing the lists run `node tools/gen_name_filter_sql.mjs` (and re-apply the migration).
 Word lists: obscenity (MIT), derived from cuss (MIT), via PokeJam.
 
 Still untested: signing in with a real Phantom app or extension against the live project.

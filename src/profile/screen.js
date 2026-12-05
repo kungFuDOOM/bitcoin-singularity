@@ -5,8 +5,9 @@ import { PAD } from '../core/gamepad.js';
 import { getChosenName, getDisplayName, setDisplayName } from '../net/profileName.js';
 import { NAME_MAX, checkUsername, nameErrorText, serverNameError } from './username.js';
 import { getWallet, saveWallet, clearWallet, shortAddress } from './wallet.js';
-import { phantomAction, getPhantomProvider, signInInjected, judgeSignature, asPhantomError, PHANTOM_DOWNLOAD_URL } from './phantom.js';
-import { beginConnect, signLink, loadPending, clearPending, parseCallback, advance } from './phantomLink.js';
+import { phantomAction, getPhantomProvider, signInInjected, asPhantomError, PHANTOM_DOWNLOAD_URL } from './phantom.js';
+import { createPhantomSheet } from './phantomSheet.js';
+import { guardStaleBuild } from './staleBuild.js';
 import { loadBackend } from './config.js';
 import { statsFor, syncStats } from './stats.js';
 
@@ -20,7 +21,10 @@ const el = (tag, cls = '', text = '') => {
 const ROWS = [['games', 'GAMES'], ['kills', 'KILLS'], ['waves', 'WAVES CLEARED'], ['best', 'BEST WAVE']];
 const waveText = (n) => (!n ? '—' : n > 5 ? 'CORE' : String(n));
 
-/** app: inRoom() — online name changes only reach a new room; onChange() — name or wallet changed. */
+/**
+ * app: inRoom() — online name changes only reach a new room; onTitle() — the title screen is up; playing() — a mission is
+ * being fought; onChange() — name or wallet changed.
+ */
 export function createProfileScreen(app) {
   const panel = el('div');
   panel.id = 'profile';
@@ -76,7 +80,7 @@ export function createProfileScreen(app) {
   function button(label, action, cls = 'cta') { const b = el('button', cls, label); b.dataset.a = action; return b; }
 
   function paintWallet() {
-    const box = $('.wallet'), w = getWallet(), pending = !w && loadPending();
+    const box = $('.wallet'), w = getWallet();
     const kids = [el('label', '', 'PHANTOM WALLET')];
     if (w) {
       const line = el('div', 'signed');
@@ -86,22 +90,22 @@ export function createProfileScreen(app) {
       kids.push(line, el('p', 'note', w.verified === 'server' ? 'Signed in. Your name and stats are saved to your account.'
         : w.verified === 'local' ? 'Signature checked in this browser. It proves ownership to this device only.'
           : "Saved unchecked: this browser can't verify signatures. This device only."));
-    } else if (pending?.step === 'sign') {
-      const row = el('div', 'row');
-      row.append(button('SIGN IN PHANTOM', 'sign'), button('CANCEL', 'cancel', 'ghost'));
-      kids.push(el('p', 'note', `Connected ${shortAddress(pending.address)}. One more step: sign the login message.`), row);
     } else {
       const action = phantomAction();
-      if (action === 'standalone') {
-        kids.push(el('p', 'note strong', 'Open playbvs.xyz in Safari to sign in with Phantom.'),
-          el('p', 'note', "A home-screen app can't finish a Phantom sign-in, and keeps its own saved data. You can still pick a name here."));
+      if (action === 'standalone' && !loadBackend) {
+        // only builds without the server: the home-screen app needs it to collect a sign-in from Safari
+        kids.push(el('p', 'note strong', 'Open playbvs.xyz in Safari to sign in with Phantom.'));
       } else if (action === 'install') {
         const a = el('a', 'ghost', 'GET PHANTOM');
         a.href = PHANTOM_DOWNLOAD_URL; a.target = '_blank'; a.rel = 'noopener';
         kids.push(el('p', 'note', "Phantom isn't in this browser. Install it, then reload to sign in."), a);
       } else {
-        kids.push(button('SIGN IN WITH PHANTOM', 'signin'),
-          el('p', 'note', 'Only signs a login message. No transaction, no payment.'));
+        // phones follow a link to the Phantom app (it has to be a real link, tapped); an injected wallet needs a button
+        const b = action === 'injected' ? button('SIGN IN WITH PHANTOM', 'signin') : el('a', 'cta', 'SIGN IN WITH PHANTOM');
+        if (action !== 'injected') { b.href = '#'; b.dataset.a = 'signin'; }
+        kids.push(b, el('p', 'note', action === 'standalone' ? 'Only signs a login message. No transaction, no payment. Phantom finishes in Safari; then come back here.'
+          : 'Only signs a login message. No transaction, no payment.'));
+        guardStaleBuild(() => isOpen() && !sheet.isOpen && app.onTitle() && !app.inRoom() && !!box.querySelector('[data-a="signin"]'));
       }
     }
     if (walletNote) kids.push(el('p', 'note error', walletNote));
@@ -154,7 +158,7 @@ export function createProfileScreen(app) {
   /** After a wallet checks out: remember it, and with a server, take the account's name. */
   async function signedIn(result) {
     if (!saveWallet(result)) throw asPhantomError(new Error('storage'));
-    clearPending();
+    sheet.forget();
     say('Signed in with Phantom.');
     if (result.backend) {
       try {
@@ -179,11 +183,13 @@ export function createProfileScreen(app) {
   const actions = {
     save,
     close: () => close(),
-    signin: () => {
+    signin: (target, event) => {
       const action = phantomAction();
-      if (action === 'deeplink') {
+      if (action === 'deeplink' || (action === 'standalone' && loadBackend)) {
         // must stay synchronous: phones only open the Phantom app straight from a tap
-        try { location.href = beginConnect(); } catch { walletNote = "This browser won't save data (private mode?)."; paintWallet(); }
+        walletNote = '';
+        say('');
+        try { sheet.start(target); } catch { event.preventDefault(); walletNote = "This browser won't save data (private mode?)."; paintWallet(); }
       } else if (action === 'injected') {
         walletStep(async () => {
           say('Approve in Phantom…');
@@ -192,17 +198,11 @@ export function createProfileScreen(app) {
             await signedIn(loadBackend ? await (await loadBackend()).signInWithWallet(provider) : await signInInjected(provider));
           } catch (e) { say(''); throw e; }
         });
-      } else paintWallet();
+      } else { event.preventDefault(); paintWallet(); }
     },
-    sign: () => {
-      const p = loadPending();
-      if (p?.step === 'sign') location.href = signLink(p);
-      else { walletNote = 'That sign-in expired. Try again.'; paintWallet(); }
-    },
-    cancel: () => { clearPending(); walletNote = ''; paintWallet(); },
     signout: () => walletStep(async () => {
       const w = getWallet();
-      clearWallet(); clearPending();
+      clearWallet(); sheet.forget();
       if (w?.backend && loadBackend) await (await loadBackend()).signOut().catch(() => {});
       else getPhantomProvider()?.disconnect?.()?.catch?.(() => {});
       say('Signed out. Your name stays on this device.');
@@ -211,8 +211,8 @@ export function createProfileScreen(app) {
 
   panel.addEventListener('click', (e) => {
     e.stopPropagation();
-    const a = e.target.closest('[data-a]')?.dataset.a;
-    if (a) actions[a]();
+    const target = e.target.closest('[data-a]');
+    if (target) actions[target.dataset.a](target, e);
     else if (e.target === panel) close();
   });
   // keys typed here are not for the game
@@ -239,26 +239,24 @@ export function createProfileScreen(app) {
     app.onChange?.();
   }
 
+  const sheet = createPhantomSheet({
+    host: panel,
+    show: () => { if (!app.playing()) open(); },
+    signedIn: async (result) => {
+      try { await signedIn(result); } catch (e) { walletNote = asPhantomError(e).message; }
+      paint();
+    },
+  });
+
   return {
     open,
     close,
     get isOpen() { return isOpen(); },
-    /** Phantom sent a phone back here with `search`. */
-    async handleReturn(search) {
-      open();
-      await walletStep(async () => {
-        const out = advance(parseCallback(search));
-        if (out.step !== 'signed') return;
-        say('Checking the signature…');
-        try {
-          await signedIn(loadBackend ? await (await loadBackend()).signInWithMessage(out)
-            : { address: out.address, verified: await judgeSignature(out.address, out.message, out.signature) });
-        } catch (e) { say(''); throw e; }
-      });
-    },
+    /** On load: Phantom sent the player back with `search`, and/or a phone sign-in is part-way through. */
+    resumePhantom: (search) => sheet.resume(search),
     /** Controller: D-pad moves between buttons, A presses, B closes. */
     padMenu(pressed) {
-      const buttons = [...panel.querySelectorAll('button, a')];
+      const buttons = [...(sheet.element ?? panel).querySelectorAll('button, a')];
       const at = buttons.indexOf(document.activeElement);
       const step = (pressed.has(PAD.DOWN) || pressed.has(PAD.RIGHT) ? 1 : 0) - (pressed.has(PAD.UP) || pressed.has(PAD.LEFT) ? 1 : 0);
       if (step) buttons[at < 0 ? 0 : (at + step + buttons.length) % buttons.length].focus();

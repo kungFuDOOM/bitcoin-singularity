@@ -48,8 +48,11 @@
       <li><code>bvs.profile.wallet</code>: if you sign in, your wallet's public address, when you signed in and how the sign-in was checked.</li>
       <li><code>bvs.auth</code>: if you sign in, your sign-in session.</li>
       <li><code>bvs.profile.outbox</code>: finished games of a signed-in player that are waiting to be sent (wallet address, mode, kills, waves cleared).</li>
-      <li><code>bvs.phantom.pending</code>: a temporary record used while signing in through the Phantom app on a phone (one-time encryption key, Phantom session token, and the login message and wallet address). It is valid for 10 minutes and is removed when the sign-in finishes, fails or is cancelled, or when the game next finds it expired.</li>
+      <li><code>bvs.phantom.pending</code>: a temporary record used while signing in through the Phantom app in a phone browser (one-time encryption key, Phantom session token, and the login message and wallet address). It is valid for 10 minutes and is removed when the sign-in finishes, fails or is cancelled, or when the game next finds it expired.</li>
+      <li><code>bvs.phantom.handoff</code>: a temporary record in the iPhone home-screen app while it waits for Safari to finish a sign-in (a one-time ID and decryption key). Valid for 10 minutes and removed the same way.</li>
+      <li><code>bvs.phantom.landing</code>: a temporary record in Safari while it finishes a sign-in for the home-screen app (one-time keys, Phantom session token, and the login message and wallet address). Valid for 10 minutes and removed the same way.</li>
     </ul>
+    <p>The game may reload itself before a sign-in to pick up a new version, and notes that in this tab's session storage (<code>bvs.stale.reloaded</code>, <code>bvs.stale.resume</code>).</p>
 
     <h2>Optional Sign in with Phantom</h2>
     <p>If you choose to sign in, your wallet only signs a login message. There is no transaction and no payment, and the game never sees your private keys or seed phrase.</p>
@@ -60,6 +63,7 @@
       <li>your Solo and Co-op totals: games played, kills and waves cleared (best wave stays on your device), with the time they were last updated;</li>
       <li>a record of when you last sent a game and how many you sent that day, to limit abuse.</li>
     </ul>
+    <p><strong>Passing a phone sign-in between browsers.</strong> When Phantom returns to a different browser from the one you started in (always the case for the iPhone home-screen app), our database briefly holds a message for the first one: Phantom's encrypted answer, a sealed one-time sign-in token, or an error code. The answer and the token are stored only in encrypted form. A message is deleted as soon as it is collected. It can only be collected for 5 minutes; an uncollected one is then expired and is deleted the next time this service is used. A scrambled (hashed) form of your IP address is kept with it to limit abuse, and is deleted with it.</p>
     <p><strong>Names are public.</strong> Your name is shown to other players in co-op lobbies and above your character, and the list of account names, each with a random account ID, can be read by anyone. Your stats can be read through the game only by you. Your wallet address is not part of the public list. As the operator, kungFuDOOM can access the stored data.</p>
     <p>Supabase provides the database and sign-in service and processes this data, including the signed login message and technical data such as your IP address and browser details. See the <a href="https://supabase.com/privacy">Supabase Privacy Policy</a>. Your sign-in session is kept in your browser under <code>bvs.auth</code>.</p>
 
@@ -79,7 +83,7 @@
 
     <h2>Keeping and deleting your data</h2>
     <p>Account data is kept until you ask for it to be deleted. To ask, open an issue at <a href="https://github.com/kungFuDOOM/bitcoin-singularity/issues">github.com/kungFuDOOM/bitcoin-singularity/issues</a> with your wallet's public address and your chosen name. Issues are public, so never post an email address or other private information. You may be asked to sign in again to show that the wallet is yours. Deletion is done by hand, so it is not instant.</p>
-    <p><strong>Sign out</strong> removes the remembered wallet (<code>bvs.profile.wallet</code>), any unfinished phone sign-in (<code>bvs.phantom.pending</code>) and your sign-in session (<code>bvs.auth</code>) from this browser. It does not remove your name, your stats on this device (including those filed under your wallet address), games still waiting to be sent, or anything saved in our database. To remove everything stored on your device, clear this site's data in your browser. That does not delete your account data.</p>
+    <p><strong>Sign out</strong> removes the remembered wallet (<code>bvs.profile.wallet</code>), any unfinished phone sign-in (<code>bvs.phantom.pending</code>, <code>bvs.phantom.handoff</code>, <code>bvs.phantom.landing</code>) and your sign-in session (<code>bvs.auth</code>) from this browser. It does not remove your name, your stats on this device (including those filed under your wallet address), games still waiting to be sent, or anything saved in our database. To remove everything stored on your device, clear this site's data in your browser. That does not delete your account data.</p>
 
     <h2>Children</h2>
     <p>The game is not directed at children under 13.</p>

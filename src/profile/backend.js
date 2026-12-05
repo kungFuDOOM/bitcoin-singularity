@@ -3,12 +3,35 @@
 import { createClient } from '@supabase/supabase-js';
 import { SIGN_IN_STATEMENT, connect, asPhantomError } from './phantom.js';
 import { isAddress } from './base58.js';
+import { authError } from './phantomLink.js';
 import { getWallet } from './wallet.js';
 import { outbox } from './stats.js';
 
-const sb = createClient(import.meta.env.VITE_BVS_SUPABASE_URL, import.meta.env.VITE_BVS_SUPABASE_ANON_KEY, {
-  auth: { storageKey: 'bvs.auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
-});
+const client = (auth) => createClient(import.meta.env.VITE_BVS_SUPABASE_URL, import.meta.env.VITE_BVS_SUPABASE_ANON_KEY, { auth });
+const sb = client({ storageKey: 'bvs.auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false });
+
+/** For the phone sign-in: the relay (works without a session) and this device's own auth. */
+export const relay = sb;
+export const auth = sb.auth;
+
+/**
+ * The throwaway client Safari uses to finish a home-screen sign-in: memory only, never refreshes (that would rotate the token
+ * handed to the app), never reads the URL, never touches 'bvs.auth'. It is never signed out (that would revoke the session).
+ */
+export function ephemeralAuth() {
+  const mem = new Map();
+  return client({
+    persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'bvs.phantom.ephemeral',
+    storage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, v); }, removeItem: (k) => { mem.delete(k); } },
+  }).auth;
+}
+
+/** The wallet record for a session this device now holds. */
+export async function walletOf(session, expected) {
+  const address = addressOf(session.user) || expected || addressOf((await sb.auth.getUser()).data.user);
+  if (!address) throw new Error('no wallet on this account');
+  return { address, verified: 'server', backend: true };
+}
 
 /** The Solana address a Supabase user signed in with, or null. */
 function addressOf(user) {
@@ -38,7 +61,7 @@ export async function signInWithWallet(provider) {
 
 /** Deeplink path: we already hold the signed message. */
 export async function signInWithMessage({ address, message, signature }) {
-  try { return await signIn({ message, signature }, address); } catch (e) { throw asPhantomError(e); }
+  try { return await signIn({ message, signature }, address); } catch (e) { throw authError('W3', e); }
 }
 
 export const signOut = () => sb.auth.signOut({ scope: 'local' });

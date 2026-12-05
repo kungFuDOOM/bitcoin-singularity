@@ -1,8 +1,9 @@
 // "Sign in with Phantom" = Sign in with Solana. The wallet ONLY signs a login message: no
 // transaction, no payment, and this code never sees a private key. This file covers the
 // injected wallet (desktop extension, Phantom's in-app browser) and the message itself;
-// phones without one go through phantomLink.js. No DOM at import time. Modelled on PokeJam.
+// phones without one go through phantomLink.js and phantomHandoff.js. No DOM at import time.
 import { base58Encode, base58Decode, randomBytes } from './base58.js';
+import { diagMessage } from './phantomDiag.js';
 
 export const SIGN_IN_STATEMENT = 'Sign in to Bitcoin vs The Singularity. This only proves you own this wallet. It does not move funds or cost anything.';
 export const PHANTOM_DOWNLOAD_URL = 'https://phantom.app/download';
@@ -12,9 +13,11 @@ export const FLOW_TTL_MS = 10 * 60_000;
 export const SIWS_CHAIN_ID = 'solana:mainnet';
 
 export class PhantomError extends Error {
-  /** `cancelled`: the player said no, which isn't a fault. */
-  constructor(message, cancelled = false) { super(message); this.name = 'PhantomError'; this.cancelled = cancelled; }
+  /** `cancelled`: the player said no, which isn't a fault. `diag`: the step key behind the on-screen code (phantomDiag.js). */
+  constructor(message, cancelled = false, diag = undefined) { super(message); this.name = 'PhantomError'; this.cancelled = cancelled; this.diag = diag; }
 }
+/** An error for one step of a phone sign-in. 'CXL' is the cancelled one. */
+export const stepError = (key) => new PhantomError(diagMessage(key), key === 'CXL', key);
 const rejected = (e) => e?.code === 4001 || /reject|declin|denied|cancel/i.test(e?.message ?? '');
 export function asPhantomError(e) {
   if (e instanceof PhantomError) return e;
@@ -36,12 +39,15 @@ export function isMobile(w = window) {
   return n.platform === 'MacIntel' && (n.maxTouchPoints ?? 0) > 1;
 }
 
-/** An installed home-screen app, where Phantom's redirect would open the browser instead of coming back. */
-export function isStandalone(w = window) {
-  if (w.navigator?.standalone === true) return true;
+/** Which signal says this is an installed web app (iOS's navigator.standalone first), or null. */
+export function standaloneSignal(w = window) {
+  if (w.navigator?.standalone === true) return 'nav';
   // not 'fullscreen': the game itself goes fullscreen in an ordinary phone browser
-  return ['standalone', 'minimal-ui'].some((mode) => !!w.matchMedia?.(`(display-mode: ${mode})`).matches);
+  return ['standalone', 'minimal-ui'].find((mode) => !!w.matchMedia?.(`(display-mode: ${mode})`).matches) ?? null;
 }
+
+/** A home-screen app, where Phantom's redirect opens the browser instead of coming back (phantomHandoff.js). */
+export const isStandalone = (w = window) => standaloneSignal(w) !== null;
 
 /** What the profile screen should offer on this device: 'injected', 'standalone', 'deeplink' or 'install'. */
 export function phantomAction(w = window) {
@@ -73,8 +79,8 @@ export function buildSiwsMessage({ host, uri, address, nonce, issuedAt, expiresA
 export function checkSiwsMessage(message, { address, nonce, now }) {
   const lines = message.split('\n');
   const field = (name) => lines.find((l) => l.startsWith(`${name}: `))?.slice(name.length + 2);
-  if (lines[1] !== address || field('Nonce') !== nonce) throw new PhantomError('Phantom signed something else. Try again.');
-  if (!(Date.parse(field('Expiration Time') ?? '') > now)) throw new PhantomError('That sign-in expired. Try again.');
+  if (lines[1] !== address || field('Nonce') !== nonce) throw stepError('MIS');
+  if (!(Date.parse(field('Expiration Time') ?? '') > now)) throw stepError('EXP');
 }
 
 /**
