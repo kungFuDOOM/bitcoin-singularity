@@ -3,7 +3,7 @@ import * as THREE from 'three';
 const rad = THREE.MathUtils.degToRad;
 
 /** window.__game hooks and URL presets for automated screenshots. */
-export function setupDebug(game, { deploy, params, input, tick, music, online }) {
+export function setupDebug(game, { deploy, params, input, tick, music, pipeline, online }) {
   window.__game = {
     /** Online play state. */
     get net() { return online?.()?.info || { role: null, code: null, peers: 0, lastSnapshotAge: null }; },
@@ -51,6 +51,9 @@ export function setupDebug(game, { deploy, params, input, tick, music, online })
     setView(yawDeg, pitchDeg = 0) { game.player.yaw = rad(yawDeg); game.player.pitch = rad(pitchDeg); },
     godMode(on = true) { game.player.god = !!on; },
     snapshot() { return [game.player, ...game.teammates, ...game.enemies].map((a) => a.serialize()); },
+    pipeline,
+    /** Graphics quality, and renderer counters for the last drawn frame. */
+    perf() { return pipeline.perf(); },
     raw: game,
   };
 

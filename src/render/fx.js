@@ -4,6 +4,35 @@ import { radialTexture, smokeTexture, bulletHoleTexture, flameTexture } from './
 import { FOG_COLOR } from '../world/sky.js';
 import { glyphAtlas, GLYPH_CELLS, CYAN, VIOLET } from './quantumTextures.js';
 
+const TRACERS = 160;
+const _dummy = new THREE.Object3D();
+const _color = new THREE.Color();
+const _gone = new THREE.Matrix4().makeScale(0, 0, 0);
+const _from = new THREE.Vector3();
+const _to = new THREE.Vector3();
+const _out = new THREE.Vector3();
+
+/** Every tracer in one instanced draw, each with its own colour and fade in `iTint`. */
+function createTracerMesh() {
+  const geo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2);
+  geo.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array(TRACERS * 4), 4).setUsage(THREE.DynamicDrawUsage));
+  const mat = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 iTint;\nvarying vec4 vTint;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = iTint;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vTint;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor *= vTint;');
+  };
+  const mesh = new THREE.InstancedMesh(geo, mat, TRACERS);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for (let i = 0; i < TRACERS; i++) mesh.setMatrixAt(i, _gone);
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  return mesh;
+}
+
 /** Pooled camera-facing particles drawn in a single instanced call. */
 class Particles {
   constructor(max, texture, additive, cells = 1) {
@@ -97,13 +126,12 @@ export class FX {
     this.flame.mesh.renderOrder = 2;
     scene.add(this.smoke.mesh, this.flame.mesh, this.glow.mesh, this.code.mesh);
 
-    const tracerGeo = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).rotateX(Math.PI / 2);
-    this.tracers = Array.from({ length: 160 }, () => {
-      const m = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-      m.visible = false; scene.add(m);
-      return { m, life: 0 };
-    });
+    this.tracerMesh = createTracerMesh();
+    scene.add(this.tracerMesh);
+    this.tracers = Array.from({ length: TRACERS }, () => ({ life: 0, max: 1 }));
     this.ti = 0;
+    /** Share of cosmetic particles emitted; below 1 on low graphics. */
+    this.density = 1;
 
     const holeMat = new THREE.MeshBasicMaterial({ map: bulletHoleTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
     const holeGeo = new THREE.PlaneGeometry(0.22, 0.22);
@@ -138,15 +166,44 @@ export class FX {
   }
 
   tracer(a, b, color, width = 0.012, life = 0.07) {
-    const t = this.tracers[this.ti++ % this.tracers.length];
+    const i = this.ti++ % TRACERS;
     const len = a.distanceTo(b);
     if (len < 0.5) return;
-    t.m.position.copy(a).lerp(b, 0.5);
-    t.m.lookAt(b);
-    t.m.scale.set(width, width, len);
-    t.m.material.color.set(color).multiplyScalar(3);
+    _dummy.position.copy(a).lerp(b, 0.5);
+    _dummy.lookAt(b);
+    _dummy.scale.set(width, width, len);
+    _dummy.updateMatrix();
+    const mesh = this.tracerMesh, tint = mesh.geometry.attributes.iTint;
+    mesh.setMatrixAt(i, _dummy.matrix);
+    _color.set(color).multiplyScalar(3);
+    tint.setXYZW(i, _color.r, _color.g, _color.b, 1);
+    mesh.instanceMatrix.needsUpdate = tint.needsUpdate = true;
+    const t = this.tracers[i];
     t.life = t.max = life;
-    t.m.visible = true;
+    mesh.visible = true;
+  }
+
+  updateTracers(dt) {
+    const mesh = this.tracerMesh;
+    if (!mesh.visible) return;
+    const tint = mesh.geometry.attributes.iTint;
+    let live = false;
+    for (let i = 0; i < TRACERS; i++) {
+      const t = this.tracers[i];
+      if (t.life <= 0) continue;
+      t.life -= dt;
+      tint.setW(i, Math.max(0, t.life / t.max));
+      if (t.life > 0) live = true;
+      else { mesh.setMatrixAt(i, _gone); mesh.instanceMatrix.needsUpdate = true; }
+    }
+    tint.needsUpdate = true;
+    mesh.visible = live;
+  }
+
+  clearTracers() {
+    for (let i = 0; i < TRACERS; i++) { this.tracers[i].life = 0; this.tracerMesh.setMatrixAt(i, _gone); }
+    this.tracerMesh.instanceMatrix.needsUpdate = true;
+    this.tracerMesh.visible = false;
   }
 
   decal(point, normal) {
@@ -159,7 +216,7 @@ export class FX {
   }
 
   sparks(pos, normal, color, count = 8, speed = 5, size = 0.07) {
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < count * this.density; i++) {
       this.glow.emit({
         x: pos.x, y: pos.y, z: pos.z,
         vx: normal.x * speed * rand(0.3, 1) + rand(-1, 1) * speed * 0.6,
@@ -176,7 +233,7 @@ export class FX {
   }
 
   dust(pos, normal, count = 3) {
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < count * this.density; i++) {
       this.smoke.emit({
         x: pos.x, y: pos.y, z: pos.z, vx: normal.x * rand(0.4, 1.6) + rand(-0.3, 0.3), vy: normal.y * rand(0.4, 1.6) + rand(0, 0.5), vz: normal.z * rand(0.4, 1.6) + rand(-0.3, 0.3),
         life: rand(0.5, 1.1), s0: 0.12, s1: rand(0.6, 1.1), a: 0.55, drag: 2, r: 0.35, g: 0.27, b: 0.2,
@@ -210,7 +267,7 @@ export class FX {
 
   /** The glitchy burst of something phasing in or out. */
   glitch(pos, scale = 1, count = 26) {
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < count * this.density; i++) {
       this.glyph({
         x: pos.x + rand(-0.45, 0.45) * scale, y: pos.y + rand(-0.9, 0.8) * scale, z: pos.z + rand(-0.45, 0.45) * scale,
         vx: rand(-2.4, 2.4), vy: rand(-0.4, 1.8), vz: rand(-2.4, 2.4), drag: 3.5, life: rand(0.35, 0.85), s0: rand(0.13, 0.3) * scale, s1: 0.08,
@@ -219,7 +276,7 @@ export class FX {
     // horizontal tear lines
     for (let i = 0; i < 7; i++) {
       const y = pos.y + rand(-0.9, 0.8) * scale, w = rand(0.3, 0.9) * scale, x = pos.x + rand(-0.4, 0.4);
-      this.tracer(new THREE.Vector3(x - w, y, pos.z), new THREE.Vector3(x + w, y, pos.z), i % 2 ? 0x2fd8ff : 0x9a4cff, 0.018, rand(0.08, 0.24));
+      this.tracer(_from.set(x - w, y, pos.z), _to.set(x + w, y, pos.z),i % 2 ? 0x2fd8ff : 0x9a4cff, 0.018, rand(0.08, 0.24));
     }
     this.sparks(pos, { x: 0, y: 0.5, z: 0 }, CYAN, 14, 5, 0.08);
     this.sparks(pos, { x: 0, y: 0.5, z: 0 }, VIOLET, 14, 4, 0.09);
@@ -229,13 +286,13 @@ export class FX {
   explosion(pos, scale = 1) {
     this.flash(pos, [6, 3, 1], 3.5 * scale, 0.18);
     this.flashLight(pos, 0xff7a2a, 120 * scale, 0.45);
-    for (let i = 0; i < 18 * scale; i++) {
+    for (let i = 0; i < 18 * scale * this.density; i++) {
       this.glow.emit({
         x: pos.x, y: pos.y, z: pos.z, vx: rand(-3, 3) * scale, vy: rand(-1, 4) * scale, vz: rand(-3, 3) * scale,
         life: rand(0.25, 0.65), s0: 0.5 * scale, s1: rand(1, 2.2) * scale, drag: 4, r: 3, g: rand(0.7, 1.4), b: 0.15, a: 0.8,
       });
     }
-    for (let i = 0; i < 14 * scale; i++) {
+    for (let i = 0; i < 14 * scale * this.density; i++) {
       this.smoke.emit({
         x: pos.x + rand(-0.4, 0.4), y: pos.y, z: pos.z + rand(-0.4, 0.4), vx: rand(-2, 2) * scale, vy: rand(0.3, 2.5), vz: rand(-2, 2) * scale,
         life: rand(1.2, 2.8), s0: 0.6 * scale, s1: rand(2.2, 3.8) * scale, a: 0.75, drag: 1.6, spin: rand(-0.6, 0.6), r: 0.07, g: 0.055, b: 0.05,
@@ -253,11 +310,12 @@ export class FX {
   shatter(parts, center, force) {
     for (const obj of parts) {
       this.scene.attach(obj);
-      const out = obj.getWorldPosition(new THREE.Vector3()).sub(center);
+      const out = obj.getWorldPosition(_out).sub(center);
       out.y += 0.3;
+      const v = out.clone().normalize().multiplyScalar(rand(1, 3.5)).addScaledVector(force, rand(1, 3.5));
+      v.y += rand(1, 3.5);
       this.debris.push({
-        obj, life: rand(5, 7), floor: 0.14,
-        v: out.normalize().multiplyScalar(rand(1, 3.5)).addScaledVector(force, rand(1, 3.5)).add(new THREE.Vector3(0, rand(1, 3.5), 0)),
+        obj, life: rand(5, 7), floor: 0.14, v,
         w: new THREE.Vector3(rand(-7, 7), rand(-7, 7), rand(-7, 7)),
       });
     }
@@ -266,7 +324,7 @@ export class FX {
 
   fireStep(dt, preAge = 0) {
     this.emitT += dt;
-    if (this.emitT < 0.065) return;
+    if (this.emitT < (this.density < 1 ? 0.085 : 0.065)) return;
     this.emitT = 0;
     // while pre-warming, short-lived flames start as old as their step, or they would all pile up at once
     const old = preAge ? (160 - Math.round(preAge / 0.07)) * 0.065 : 0;
@@ -300,7 +358,7 @@ export class FX {
 
   ambient(dt, center) {
     this.ambientT += dt;
-    if (this.ambientT < 0.05) return;
+    if (this.ambientT < 0.05 / this.density) return;
     this.ambientT = 0;
     this.glow.emit({ x: center.x + rand(-16, 16), y: rand(0.2, 7), z: center.z + rand(-16, 16), vx: rand(0.3, 1.2), vy: rand(-0.1, 0.45), vz: rand(-0.3, 0.3), life: rand(2, 4), s0: 0.035, s1: 0.02, fadeIn: 0.3, r: 3, g: 1.3, b: 0.4 });
     if (Math.random() < 0.2) this.smoke.emit({ x: center.x + rand(-28, 28), y: rand(0.5, 2), z: center.z + rand(-28, 28), vx: rand(0.3, 0.9), life: rand(5, 8), s0: 3, s1: 7, a: 0.12, fadeIn: 0.4, r: 0.42, g: 0.27, b: 0.19 });
@@ -313,12 +371,7 @@ export class FX {
     this.flame.update(dt);
     this.glow.update(dt);
     this.code.update(dt);
-    for (const t of this.tracers) {
-      if (!t.m.visible) continue;
-      t.life -= dt;
-      t.m.material.opacity = Math.max(0, t.life / t.max);
-      if (t.life <= 0) t.m.visible = false;
-    }
+    this.updateTracers(dt);
     for (const s of this.shells) {
       if (!s.m.visible) continue;
       s.life -= dt; s.v.y -= 9.8 * dt;
@@ -361,6 +414,6 @@ export class FX {
     this.code.list.length = 0;
     for (const m of this.decals) m.visible = false;
     for (const c of this.chunks) c.m.visible = false;
-    for (const t of this.tracers) t.m.visible = false;
+    this.clearTracers();
   }
 }

@@ -73,6 +73,13 @@ async function boot() {
   M.glowTex = fx.glowTex;
   const viewmodel = new Viewmodel(M, envMap);
   pipeline.setup(scene, camera, viewmodel.scene, viewmodel.camera);
+  pipeline.onTier = (tier) => {
+    world.setShadowSize(tier.shadow);
+    world.setFireLights(tier.fires);
+    world.motes.pixelRatio = tier.ratio;
+    fx.density = tier.density;
+  };
+  pipeline.setQuality(settings.graphics);
   const actorShadows = new ActorShadows(scene);
   const audio = new Audio();
   const music = new Music(null, null, { maxVoices: IS_HANDHELD ? 88 : 112 });
@@ -165,6 +172,20 @@ async function boot() {
   slider.addEventListener('input', () => { settings.setSensitivity(parseFloat(slider.value)); showSensitivity(); });
   $('options').addEventListener('click', (e) => e.stopPropagation());
   showSensitivity();
+
+  const graphicsButtons = [...$('graphics').querySelectorAll('button')];
+  const showGraphics = () => { for (const b of graphicsButtons) b.setAttribute('aria-pressed', String(b.dataset.graphics === settings.graphics)); };
+  $('graphics').addEventListener('click', (e) => {
+    e.stopPropagation(); // a click elsewhere on the pause screen resumes
+    const button = e.target.closest('button');
+    if (!button) return;
+    button.blur();
+    if (button.dataset.graphics === settings.graphics) return;
+    settings.setGraphics(button.dataset.graphics);
+    pipeline.setQuality(settings.graphics);
+    showGraphics();
+  });
+  showGraphics();
 
   $('title').addEventListener('click', () => deploy());
   // using the legal links must not deploy, and the game-wide menu and selection blocks don't apply to them
@@ -288,7 +309,7 @@ async function boot() {
     input.endFrame();
   };
 
-  const debug = setupDebug(game, { deploy, params, input, tick, music, online: () => online });
+  const debug = setupDebug(game, { deploy, params, input, tick, music, pipeline, online: () => online });
 
   const clock = new THREE.Timer();
   let drawn = false;
