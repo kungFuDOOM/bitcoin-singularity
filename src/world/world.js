@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Builder, cyl, rbox, torus, limb } from '../render/builder.js';
+import { Builder, cyl, rbox, torus, limb, freeze } from '../render/builder.js';
 import { grounded } from '../render/surface.js';
 import { contactShadows, Motes } from './atmosFx.js';
 import { graffiti } from './graffiti.js';
@@ -51,6 +51,7 @@ const SUN_UP = SUN_DIR.clone().cross(SUN_RIGHT).normalize();
 const SHADOW_HALF = 62;
 const _focus = new THREE.Vector3();
 const FAR_MIN = 600; // vertices
+const SPLIT_LUMPS = 800; // a stretch with more rubble lumps than this draws them in four parts
 // turns the charred material into the near-black of a building's insides, sparing a draw call
 const INTERIOR = new THREE.Color(0.52, 0.47, 0.5);
 
@@ -71,7 +72,7 @@ export class World {
     this.stretches = STRETCHES.map(([minZ, maxZ]) => {
       const group = new THREE.Group();
       this.root.add(group);
-      return { minZ, maxZ, group, b: new Builder(), litter: [], key: '' };
+      return { minZ, maxZ, group, b: new Builder(), litter: [], key: -1 };
     });
 
     this.sky = createSky();
@@ -95,6 +96,7 @@ export class World {
     this.root.add(contactShadows(this.collision.boxes));
     this.motes = new Motes();
     this.root.add(this.motes.points);
+    freeze(this.root);
   }
 
   /** The stretch of map that `z` falls in. */
@@ -447,18 +449,31 @@ export class World {
         if (k === BRICK) return;
         const list = k === 0 ? [...lists[n][0], ...lists[n][BRICK]] : lists[n][k];
         if (!list.length) return;
-        const inst = new THREE.InstancedMesh(geo, mat === m.concrete || mat === m.rust ? plain(mat) : mat, list.length);
-        list.forEach((mx, i) => {
-          inst.setMatrixAt(i, mx);
+        const colors = list.map((mx, i) => {
           col.setScalar(r.range(0.55, 1.05));
           if (k === 0 && i >= lists[n][0].length) col.multiply(brick);
-          inst.setColorAt(i, col);
+          return col.clone();
         });
-        inst.castShadow = geo !== paper;
-        inst.receiveShadow = true;
-        // rods and paper vanish first: they are only a pixel or two from across a street
-        stretch.litter.push({ mesh: inst, fine: k >= 3, cast: inst.castShadow });
-        stretch.group.add(inst);
+        const material = mat === m.concrete || mat === m.rust ? plain(mat) : mat;
+        // the lumps are most of the map's triangles: in quarters, those out of view can be culled
+        const quarters = k === 0 && list.length > SPLIT_LUMPS;
+        const midZ = (Math.max(stretch.minZ, BOUNDS.minZ) + Math.min(stretch.maxZ, BOUNDS.maxZ)) / 2;
+        const parts = quarters ? [[], [], [], []] : [[]];
+        list.forEach((mx, i) => parts[quarters ? (mx.elements[12] < 0 ? 0 : 1) + (mx.elements[14] < midZ ? 0 : 2) : 0].push(i));
+        for (const part of parts) {
+          if (!part.length) continue;
+          const inst = new THREE.InstancedMesh(geo, material, part.length);
+          part.forEach((from, to) => {
+            inst.setMatrixAt(to, list[from]);
+            inst.setColorAt(to, colors[from]);
+          });
+          inst.computeBoundingSphere();
+          inst.castShadow = geo !== paper;
+          inst.receiveShadow = true;
+          // rods and paper vanish first: they are only a pixel or two from across a street
+          stretch.litter.push({ mesh: inst, fine: k >= 3, cast: inst.castShadow });
+          stretch.group.add(inst);
+        }
       });
     });
   }
@@ -514,7 +529,7 @@ export class World {
       const d = this.showAll ? -Infinity : Math.max(s.minZ - z, z - s.maxZ);
       s.group.visible = d < r.draw;
       const full = d < r.detail, near = d < r.shadow, litter = d < r.litter;
-      const key = `${full}${near}${litter}`;
+      const key = (full ? 1 : 0) | (near ? 2 : 0) | (litter ? 4 : 0);
       if (!s.group.visible || key === s.key) continue;
       s.key = key;
       s.parts ||= s.group.children.filter((o) => o.isMesh && !o.isInstancedMesh).map((mesh) => ({ mesh, cast: mesh.castShadow, far: mesh.userData.farCount }));
@@ -540,9 +555,10 @@ export class World {
     this.placeFireLights(camera.position);
     this.quantum.update(t);
     this.motes.update(t);
-    this.lightsFire.forEach((l, i) => {
+    for (let i = 0; i < this.lightsFire.length; i++) {
+      const l = this.lightsFire[i];
       l.intensity = l.userData.base * (0.8 + 0.2 * Math.sin(t * 11 + i * 3) + 0.15 * Math.sin(t * 27 + i) + Math.random() * 0.08);
-    });
+    }
   }
 }
 

@@ -4,6 +4,8 @@ import { rand } from '../core/utils.js';
 const UP = new THREE.Vector3(0, 1, 0);
 const LIMBS = ['armL', 'armR', 'legL', 'legR', 'legLKnee', 'legRKnee', 'torso', 'head'];
 const FLAT = 1.5;
+// scratch for per-frame paths; nothing may keep a reference to one
+const _fall = new THREE.Quaternion(), _twist = new THREE.Quaternion(), _chest = new THREE.Vector3();
 
 /** A destroyed machine: topples away from the shot, tumbles, hits the ground and breaks up. */
 export class Corpse {
@@ -36,8 +38,8 @@ export class Corpse {
   }
 
   apply() {
-    const q = new THREE.Quaternion().setFromAxisAngle(this.axis, this.angle);
-    const t = new THREE.Quaternion().setFromAxisAngle(UP, this.twist);
+    const q = _fall.setFromAxisAngle(this.axis, this.angle);
+    const t = _twist.setFromAxisAngle(UP, this.twist);
     this.root.quaternion.copy(q).multiply(t).multiply(this.base);
     this.root.position.set(this.pos.x, this.pos.y + Math.sin(this.angle) * 0.24 * this.scale, this.pos.z);
   }
@@ -72,7 +74,7 @@ export class Corpse {
       f.part.rotation.x += (f.x - f.part.rotation.x) * k;
       f.part.rotation.z += (f.z - f.part.rotation.z) * k;
     }
-    if (!this.landed && Math.random() < dt * 14) game.fx.sparks(this.root.localToWorld(new THREE.Vector3(0, 1.4, 0)), UP, [0.7, 2, 5], 4, 3, 0.05);
+    if (!this.landed && Math.random() < dt * 14) game.fx.sparks(this.root.localToWorld(_chest.set(0, 1.4, 0)), UP, [0.7, 2, 5], 4, 3, 0.05);
     this.apply();
     if (this.age < this.life) return true;
     this.shatter(game);

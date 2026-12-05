@@ -25,6 +25,7 @@ const _c = new THREE.Vector3();
 // scratch vectors for thinking and firing; nothing may keep a reference to one
 const _eye = new THREE.Vector3(), _foe = new THREE.Vector3(), _to = new THREE.Vector3();
 const _muzzle = new THREE.Vector3(), _aim = new THREE.Vector3();
+const _options = [];
 
 export class Enemy extends Actor {
   constructor(scene, M, type, pos, hpScale = 1) {
@@ -63,9 +64,10 @@ export class Enemy extends Actor {
 
   think(game) {
     const eye = _eye.set(this.pos.x, this.pos.y + 1.9 * this.T.scale, this.pos.z);
-    const foes = [game.player, ...game.teammates].filter((a) => a.alive);
     let best = null, score = Infinity, los = false;
-    for (const f of foes) {
+    for (let i = -1; i < game.teammates.length; i++) {
+      const f = i < 0 ? game.player : game.teammates[i];
+      if (!f.alive) continue;
       const d = this.pos.distanceTo(f.pos);
       const v = d < 55 && game.world.collision.visible(eye, f.center(_foe));
       const s = d * (f.kind === 'player' ? 0.8 : 1) + (v ? 0 : 30) - (f === this.target ? 4 : 0);
@@ -81,11 +83,13 @@ export class Enemy extends Actor {
     this.modeT = rand(1.4, 3.4);
     if (!this.T.heavy && Math.random() < 0.45) {
       const t = best.center(_foe);
-      const options = game.world.coverPoints.filter((c) => {
+      const options = _options;
+      options.length = 0;
+      for (const c of game.world.coverPoints) {
         const d = c.distanceTo(this.pos), dt = c.distanceTo(best.pos);
-        return d < 11 && dt > 7 && dt < this.T.range && !game.world.collision.visible(_c.set(c.x, 0.7, c.z), t)
-          && !game.enemies.some((e) => e !== this && e.goal && e.goal.distanceTo(c) < 1);
-      });
+        if (d < 11 && dt > 7 && dt < this.T.range && !game.world.collision.visible(_c.set(c.x, 0.7, c.z), t)
+          && !game.enemies.some((e) => e !== this && e.goal && e.goal.distanceTo(c) < 1)) options.push(c);
+      }
       if (options.length) {
         this.mode = 'cover'; this.modeT += 2;
         this.goal = options[(Math.random() * options.length) | 0].clone();
@@ -111,7 +115,8 @@ export class Enemy extends Actor {
     const speed = this.T.speed * (this.mode === 'strafe' ? 0.7 : this.mode === 'cover' ? 1.25 : 1) * (this.stagger > 0 ? 0.15 : 1);
     this.navigate(game, this.goal, speed, dt, this.mode === 'advance' ? 1.1 : 0.9);
     this.separate(game.enemies, dt);
-    this.separate(game.humans(), dt);
+    this.separateFrom(game.player, dt);
+    for (const t of game.teammates) if (t.kind === 'player' && t !== game.player) this.separateFrom(t, dt);
 
     const hs = Math.hypot(this.vel.x, this.vel.z);
     let face = this.yaw;

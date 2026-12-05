@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Builder, rbox, cyl, torus, limb } from '../render/builder.js';
+import { Builder, rbox, cyl, torus, limb, freeze } from '../render/builder.js';
 import { damp, rand, TAU } from '../core/utils.js';
 import { QuantumHalo } from './coreQuantum.js';
 import { CoreBeacon } from './coreBeacon.js';
@@ -55,6 +55,7 @@ export class SingularityCore {
     this.structure = b.build(new THREE.Group());
     this.structure.position.copy(this.pos);
     scene.add(this.structure);
+    freeze(this.structure);
 
     this.orbMat = new THREE.MeshStandardMaterial({ color: 0x25080a, metalness: 0.7, roughness: 0.3, emissive: 0xe00c04, emissiveIntensity: 1.2, flatShading: true });
     this.orb = new THREE.Mesh(new THREE.IcosahedronGeometry(1.25, 1), this.orbMat);

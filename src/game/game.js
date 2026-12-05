@@ -11,7 +11,7 @@ import { WAVES, WAVE_COUNT, WAVE_NOTES, musicLevel } from './waves.js';
 import { rbox } from '../render/builder.js';
 import { OVERCHARGE, createQubit, animateQubit } from '../entities/quantum.js';
 import { CYAN, VIOLET } from '../render/quantumTextures.js';
-import { rand, pick, raySphere } from '../core/utils.js';
+import { rand, pick, raySphere, retain } from '../core/utils.js';
 
 export { WAVES };
 const NAMES = { grunt: 'Grunt', phase: 'Phase Drone', sentinel: 'Sentinel', elite: 'Warden' };
@@ -48,6 +48,7 @@ const jitter = (v) => v.add(_jitter.set(rand(-0.09, 0.09), rand(-0.09, 0.09), ra
 
 export class Game {
   rumble() {} // replaced by the input layer when a controller is in use
+  invalidateShadows() {} // replaced by the renderer: the view has jumped, or the scene has changed wholesale
   /** Online play (src/net/): `net` is set while hosting, `mirror` while this is a guest's copy. Both stay empty solo. */
   net = null;
   mirror = null;
@@ -81,8 +82,25 @@ export class Game {
     this.reset();
   }
 
+  /** Whether any human stands within `radius` of a spot on the ground. */
+  humanNear(x, z, radius) {
+    const near = (h) => Math.hypot(h.pos.x - x, h.pos.z - z) < radius;
+    return near(this.player) || this.teammates.some((t) => t.kind === 'player' && near(t));
+  }
+
   /** The human players: only the local one solo; online guests sit in teammate slots. */
-  humans() { return [this.player, ...this.teammates.filter((t) => t.kind === 'player' && t !== this.player)]; }
+  humans() {
+    // asked many times a frame, so the same (read-only) list is handed out until it changes
+    const last = this.crew;
+    let n = 1, same = !!last && last[0] === this.player;
+    for (const t of this.teammates) {
+      if (t.kind !== 'player' || t === this.player) continue;
+      if (same && last[n] !== t) same = false;
+      n++;
+    }
+    if (same && last.length === n) return last;
+    return (this.crew = [this.player, ...this.teammates.filter((t) => t.kind === 'player' && t !== this.player)]);
+  }
 
   /** Whom the AI squad follows: the local player, or another human while they are down. */
   get leader() { return this.player.alive ? this.player : this.humans().find((h) => h.alive) || this.player; }
@@ -116,6 +134,7 @@ export class Game {
     this.decrypt = DECRYPT.start; this.warned = 0;
     this.hud.reset();
     this.hud.objective('STOP THE QUANTUM DECRYPTION');
+    this.invalidateShadows();
   }
 
   /** The area of the current wave, or of the coming one during a break. Null in the core fight. */
@@ -125,6 +144,7 @@ export class Game {
   }
 
   startWave(n) {
+    this.invalidateShadows();
     this.wave = n;
     this.phase = 'wave';
     const w = WAVES[n - 1];
@@ -217,6 +237,7 @@ export class Game {
       t.model.root.position.copy(t.pos);
     });
     this.reached = true;
+    this.invalidateShadows();
   }
 
   spawnEnemy(type, at) {
@@ -418,8 +439,12 @@ export class Game {
   }
 
   updateBolts(dt) {
-    const p = this.player, targets = [p, ...this.teammates];
-    this.bolts = this.bolts.filter((b) => {
+    if (!this.bolts.length) return;
+    const p = this.player, targets = (this.targets ||= []);
+    targets.length = 0;
+    targets.push(p);
+    for (const t of this.teammates) targets.push(t);
+    retain(this.bolts, (b) => {
       const step = b.speed * dt, o = b.mesh.position;
       const wall = this.world.collision.raycast(o, b.dir, step);
       let t = wall?.t ?? step, victim = null;
@@ -504,17 +529,21 @@ export class Game {
     p.hp = p.maxHp; p.downT = 0; p.deadT = 0; p.sinceHit = 99;
     p.ammo = p.magSize; p.reloadT = 0; p.reserve = Math.max(p.reserve, 90);
     p.respawns = (p.respawns || 0) + 1; // tells an online guest this was a teleport
+    if (p === this.player) this.invalidateShadows();
     this.fx.flash(p.center(), [3, 1.7, 0.3], 2.4, 0.4);
     this.emit('revive', p.center());
   }
 
   updateDowned(dt) {
-    if (['victory', 'defeat', 'cracked'].includes(this.phase)) return;
-    for (const h of this.humans()) {
-      if (h.alive || !(h.downT > 0)) continue;
-      h.downT -= dt;
-      if (h.downT <= 0) this.reviveHuman(h);
-    }
+    if (this.phase === 'victory' || this.phase === 'defeat' || this.phase === 'cracked') return;
+    this.countDown(this.player, dt);
+    for (const t of this.teammates) if (t.kind === 'player' && t !== this.player) this.countDown(t, dt);
+  }
+
+  countDown(h, dt) {
+    if (h.alive || !(h.downT > 0)) return;
+    h.downT -= dt;
+    if (h.downT <= 0) this.reviveHuman(h);
   }
 
   dropAmmo(pos, life = 30) {
@@ -585,9 +614,10 @@ export class Game {
   }
 
   updatePickups(dt) {
+    if (!this.pickups.length) { this.lightQubit(); return; }
     const p = this.player, humans = this.humans();
     let lit = null;
-    this.pickups = this.pickups.filter((k) => {
+    retain(this.pickups, (k) => {
       k.life -= dt;
       const gap = (h) => Math.hypot(k.mesh.position.x - h.pos.x, k.mesh.position.z - h.pos.z);
       const reach = gap(p);
@@ -660,7 +690,7 @@ export class Game {
   updateWaves(dt) {
     const living = this.enemies.length;
     const area = this.area;
-    if (area && this.humans().some((h) => Math.hypot(h.pos.x - area.at[0], h.pos.z - area.at[1]) < AREA_RADIUS)) this.reached = true;
+    if (area && this.humanNear(area.at[0], area.at[1], AREA_RADIUS)) this.reached = true;
     if (this.phase === 'intermission') {
       this.timer -= dt;
       this.music.countdown(musicLevel(this.wave + 1), this.timer);
@@ -715,9 +745,9 @@ export class Game {
     this.marker.update(this.phase === 'intermission' && this.wave > 0 ? this.area : null, p, this.time);
     for (const t of this.teammates) t.update(this, dt, this.time);
     for (const e of this.enemies) e.update(this, dt, this.time);
-    this.enemies = this.enemies.filter((e) => e.alive);
-    this.corpses = this.corpses.filter((c) => c.update(this, dt));
-    this.ghosts = this.ghosts.filter((g) => g.update(dt, this.time));
+    retain(this.enemies, (e) => e.alive);
+    retain(this.corpses, (c) => c.update(this, dt));
+    retain(this.ghosts, (g) => g.update(dt, this.time));
     this.updateBolts(dt);
     this.updatePickups(dt);
     this.updateDowned(dt);

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import './ui/style.css';
 import { Pipeline } from './render/pipeline.js';
-import { makeMaterials } from './render/textures.js';
+import { warmUp } from './render/warmup.js';
+import { makeMaterials, filterTexture, setAnisotropy } from './render/textures.js';
 import { FX } from './render/fx.js';
 import { Viewmodel } from './render/viewmodel.js';
 import { World, FIRES, RANGES } from './world/world.js';
@@ -35,8 +36,7 @@ async function loadAssets() {
   const load = async (file, srgb = true) => {
     const t = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/${file}`);
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
-    return t;
+    return filterTexture(t);
   };
   const [coinFace, robotFace, robotGlow] = await Promise.all([load('coin_face.jpg'), load('robot_face.png'), load('robot_glow.jpg')]);
   return { coinFace, robotFace, robotGlow };
@@ -44,7 +44,8 @@ async function loadAssets() {
 
 async function boot() {
   const canvas = $('game');
-  const pipeline = new Pipeline(canvas);
+  // the test and screenshot presets always open Auto on its top rung
+  const pipeline = new Pipeline(canvas, { guess: !params.has('shot') && !params.has('autostart') });
   const assets = await loadAssets();
 
   const scene = new THREE.Scene();
@@ -78,6 +79,7 @@ async function boot() {
     world.setShadowSize(tier.shadow);
     world.setFireLights(tier.fires);
     world.motes.pixelRatio = tier.ratio;
+    setAnisotropy(tier.aniso);
     fx.density = tier.density;
     // LOW, and AUTO once it has had to give up bloom, draw less of the far map
     const lean = tier.density < 1 || !tier.bloom;
@@ -123,7 +125,11 @@ async function boot() {
   input = new Input(canvas, { touch, pad });
   game = new Game({ scene, camera, world, fx, audio, music, hud, viewmodel, materials: M });
   game.core.beacon.setDetail(coreDetail);
+  game.invalidateShadows = () => pipeline.invalidateShadows();
   game.rumble = (strong, weak, ms) => { if (input.lastDevice === 'pad') pad.rumble(strong, weak, ms); };
+  // behind the loading screen, before anything can start a match
+  await warmUp({ pipeline, game, fx, actorShadows });
+  pipeline.resize(); // the window may have changed while shaders compiled
 
   const stats = createStats(game);
   game.onReset = () => stats.end();
@@ -145,6 +151,8 @@ async function boot() {
     audio.hold(state === 'paused');
     music.pause(state === 'paused');
     show(state === 'title' ? 'title' : state === 'paused' ? 'pause' : state === 'playing' ? null : 'end');
+    pipeline.invalidateShadows();
+    if (state === 'playing') pipeline.hold();
   };
   const play = (lock = true) => { audio.unlock(); setState('playing'); if (lock) input.lock(); };
   const deploy = (lock = true) => {
@@ -263,8 +271,8 @@ async function boot() {
 
   /** Controller buttons that drive menus. */
   const padMenus = () => {
-    const hit = (b) => pad.pressed.has(b);
     if (!pad.pressed.size) return;
+    const hit = (b) => pad.pressed.has(b);
     audio.unlock(true);
     const state = game.state;
     if (hit(PAD.VIEW)) toggleMute();
@@ -282,6 +290,7 @@ async function boot() {
   };
 
   const idle = idleCommand();
+  const listener = { x: 0, z: 0, yaw: 0 }; // reused every tick, so the loop makes less garbage
   let time = 0;
   /** One step of input and simulation, independent of rendering. */
   const tick = (dt, adapt = 0) => {
@@ -308,10 +317,11 @@ async function boot() {
       world.update(time, camera);
       world.quantum.setRecovered(game.decrypt);
       game.core.update(dt, time, fx, camera.position);
-      actorShadows.update([...game.teammates, ...game.enemies].filter((a) => a.alive), world.collision);
+      actorShadows.update(game.teammates, game.enemies, world.collision);
       fx.update(dt, camera.position);
       const p = game.player;
-      audio.update(dt, { x: p.pos.x, z: p.pos.z, yaw: p.yaw }, game.core.pos, game.core.alive);
+      listener.x = p.pos.x; listener.z = p.pos.z; listener.yaw = p.yaw;
+      audio.update(dt, listener, game.core.pos, game.core.alive);
     }
     online?.afterTick(dt);
     input.endFrame();
@@ -324,7 +334,7 @@ async function boot() {
   const frame = (stamp) => {
     clock.update(stamp);
     const raw = clock.getDelta();
-    tick(clamp(raw, 0, 0.05), !params.has('shot') && raw < 0.5 ? raw : 0);
+    tick(clamp(raw, 0, 0.05), params.has('shot') ? 0 : raw); // Auto sees the real frame time, stalls included
     // the title art covers the canvas, so skip most of that rendering cost
     const state = game.state;
     if (state !== 'title' || !drawn) { pipeline.render(time, state === 'playing' || state === 'paused'); drawn = true; }

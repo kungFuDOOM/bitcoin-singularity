@@ -59,12 +59,31 @@ function crack(ctx, rng, size, len, width) {
   ctx.stroke();
 }
 
+const filtered = new Set();
+let anisotropy = 8;
+
+/**
+ * Keeps a texture's anisotropic filtering at the level the graphics tier asks for.
+ * The renderer caps it at what the GPU supports.
+ */
+export function filterTexture(t) {
+  t.anisotropy = anisotropy;
+  filtered.add(t);
+  return t;
+}
+
+/** A change uploads the textures again, so only the Low setting asks for a different level. */
+export function setAnisotropy(level) {
+  if (level === anisotropy) return;
+  anisotropy = level;
+  for (const t of filtered) { t.anisotropy = level; t.needsUpdate = true; }
+}
+
 export function toTexture(c, { repeat = true, srgb = true } = {}) {
   const t = new THREE.CanvasTexture(c);
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
+  return filterTexture(t);
 }
 
 function surface(size, seed, base, draw, grimeOpts) {

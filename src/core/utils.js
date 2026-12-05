@@ -9,6 +9,17 @@ export const damp = (a, b, rate, dt) => lerp(a, b, 1 - Math.exp(-rate * dt));
 export const rand = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
 export const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 
+/** `filter` in place, for lists rebuilt every frame. */
+export function retain(list, keep) {
+  let n = 0;
+  for (let i = 0, count = list.length; i < count; i++) {
+    const item = list[i];
+    if (keep(item)) list[n++] = item;
+  }
+  if (list.length !== n) list.length = n;
+  return list;
+}
+
 export function angleDamp(a, b, rate, dt) {
   let d = ((b - a + Math.PI) % TAU + TAU) % TAU - Math.PI;
   return a + d * (1 - Math.exp(-rate * dt));
