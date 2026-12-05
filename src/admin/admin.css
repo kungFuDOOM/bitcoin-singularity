@@ -1,0 +1,84 @@
+/* The admin page, in the game's dark and neon look. */
+:root { --orange: #f7931a; --red: #ff3b28; --cyan: #bdf4ff; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { background: #0b0807; color: #f2ece2; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { min-height: 100vh; font-family: "Barlow Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif; background: radial-gradient(ellipse at 50% -10%, rgba(247, 147, 26, .16), transparent 60%) fixed; }
+main { max-width: 1500px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); }
+header { padding-bottom: 12px; margin-bottom: 16px; border-bottom: 2px solid var(--red); }
+h1 { font-size: 26px; font-weight: 900; letter-spacing: .08em; line-height: 1.15; }
+h1 .btc { color: var(--orange); text-shadow: 0 0 14px rgba(247, 147, 26, .6); }
+h1 .sing { color: var(--red); text-shadow: 0 0 14px rgba(255, 59, 40, .6); }
+h1 small { font-size: 14px; letter-spacing: .32em; color: var(--cyan); text-shadow: 0 0 8px #22d3ff; white-space: nowrap; }
+h2 { font-size: 26px; font-weight: 900; letter-spacing: .16em; color: var(--orange); text-transform: uppercase; }
+.banner { margin-top: 6px; font-size: 15px; font-weight: 700; letter-spacing: .06em; color: #ffd36a; }
+
+.cta, .ghost { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; font: inherit; text-decoration: none; cursor: pointer; touch-action: manipulation; }
+.cta { font-size: 17px; font-weight: 900; letter-spacing: .2em; color: #160b02; padding: 10px 30px; border: 0; background: linear-gradient(180deg, #ffc14a, #f08a0c); clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+.cta:hover { filter: brightness(1.14); }
+.ghost { font-size: 13px; font-weight: 700; letter-spacing: .2em; color: #d8cfc4; background: none; border: 1px solid rgba(255, 255, 255, .3); padding: 8px 18px; }
+.ghost:hover { border-color: var(--orange); color: #fff; }
+button:disabled { opacity: .35; cursor: default; }
+button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+
+.card { display: flex; flex-direction: column; align-items: center; gap: 14px; width: min(560px, 100%); margin: 24px auto; padding: 22px; text-align: center; background: rgba(12, 8, 6, .95); border-top: 3px solid var(--orange); box-shadow: 0 10px 40px #000; }
+.status { font-size: 16px; font-weight: 700; color: var(--cyan); overflow-wrap: anywhere; }
+.status:empty { display: none; }
+.status.bad { color: #ff9a78; }
+.hint { font-size: 13px; letter-spacing: .03em; line-height: 1.35; opacity: .7; }
+#app > .status { margin: 24px 0 12px; text-align: center; }
+#app > .cta { display: flex; margin: 0 auto; }
+#app > .hint { margin-top: 10px; }
+
+label { display: block; font-size: 11px; font-weight: 700; letter-spacing: .28em; opacity: .65; }
+code { font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; user-select: all; -webkit-user-select: all; }
+.copybox { width: 100%; text-align: left; }
+.copybox > div { display: flex; align-items: center; gap: 10px; margin-top: 4px; padding: 6px 6px 6px 10px; background: rgba(0, 0, 0, .6); border: 1px solid rgba(247, 147, 26, .6); }
+.copybox code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #ffe2b0; }
+.ghost.copy { flex: none; min-height: 30px; padding: 4px 10px; font-size: 11px; }
+
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.picker { display: flex; align-items: center; gap: 10px; }
+.picker .ghost { flex: none; min-width: 44px; padding: 2px 12px; font-size: 24px; letter-spacing: 0; }
+.week { min-width: 0; font-size: 19px; font-weight: 900; letter-spacing: .06em; text-align: center; color: #ffd36a; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; background: rgba(0, 0, 0, .5); border-top: 2px solid rgba(247, 147, 26, .7); }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 10px; text-align: left; vertical-align: middle; border-bottom: 1px solid rgba(255, 255, 255, .1); }
+thead th { white-space: nowrap; }
+.sort { font: inherit; font-size: 12px; font-weight: 900; letter-spacing: .16em; text-transform: uppercase; color: var(--orange); background: none; border: 0; padding: 4px 0; cursor: pointer; }
+th.name { position: sticky; left: 0; z-index: 1; font-size: 17px; font-weight: 900; color: #ffd36a; background: #110c0a; white-space: nowrap; }
+thead th:first-child { position: sticky; left: 0; z-index: 1; background: #110c0a; }
+td.num { font-size: 17px; font-weight: 700; white-space: nowrap; }
+td.score { font-size: 20px; font-weight: 900; color: var(--cyan); text-shadow: 0 0 8px rgba(34, 211, 255, .7); }
+td.wallet > div { display: flex; align-items: center; gap: 8px; }
+td.wallet code { min-width: 22ch; max-width: 46ch; overflow-wrap: anywhere; }
+td.flags { min-width: 150px; }
+td.flags .none { opacity: .45; }
+td.flags.hot { background: rgba(255, 59, 40, .14); }
+td.flags b { margin-right: 6px; font-size: 18px; color: #ff9a78; }
+.chip { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 7px; font-size: 12px; font-weight: 700; white-space: nowrap; color: #ffb7a0; border: 1px solid rgba(255, 59, 40, .6); }
+tfoot th, tfoot td { border-bottom: 0; border-top: 2px solid rgba(247, 147, 26, .7); }
+tfoot th.name { font-size: 13px; letter-spacing: .18em; color: var(--orange); }
+
+/* the Phantom sheet (profile.css) only while it is up */
+#profile:empty { display: none; }
+
+@media (max-width: 600px) {
+  h1 { font-size: 20px; }
+  .bar, .picker { width: 100%; }
+  .week { flex: 1; font-size: 16px; }
+  th.name { font-size: 14px; }
+  th, td { padding: 7px 8px; }
+  td.wallet code { min-width: 18ch; font-size: 11px; }
+}
+@media (max-height: 520px) {
+  main { padding-top: 8px; }
+  header { padding-bottom: 6px; margin-bottom: 8px; }
+  h1 { font-size: 18px; }
+  .banner { margin-top: 2px; font-size: 13px; }
+  .card { gap: 8px; margin: 8px auto; padding: 12px 18px; }
+  .card h2 { font-size: 20px; }
+  .bar { margin-bottom: 8px; }
+  th, td { padding: 5px 8px; }
+}
