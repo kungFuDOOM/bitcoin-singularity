@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <!-- first script on the page: takes Phantom's sign-in answer out of the address bar -->
+  <script src="./phantom-return.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex,nofollow" />
+  <title>Admin · Bitcoin vs The Singularity</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+</head>
+<body>
+  <main>
+    <header>
+      <h1><span class="btc">BITCOIN</span> vs <span class="sing">THE SINGULARITY</span> <small>ADMIN</small></h1>
+      <p class="banner">Read-only. Payouts are reviewed and sent manually.</p>
+    </header>
+    <div id="app" aria-live="polite"><p class="status">Loading…</p></div>
+  </main>
+  <!-- the Phantom phone sign-in sheet draws itself in here (src/profile/phantomSheet.js) -->
+  <div id="profile" class="open"></div>
+  <script type="module" src="/src/admin/admin.js"></script>
+</body>
+</html>

@@ -6,7 +6,7 @@ import { isAddress } from './base58.js';
 import { authError } from './phantomLink.js';
 import { getWallet } from './wallet.js';
 import { outbox } from './stats.js';
-import { drain } from './drain.js';
+import { drain, recordGame } from './drain.js';
 
 const client = (auth) => createClient(import.meta.env.VITE_BVS_SUPABASE_URL, import.meta.env.VITE_BVS_SUPABASE_ANON_KEY, { auth });
 const sb = client({ storageKey: 'bvs.auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false });
@@ -89,6 +89,30 @@ export async function myStats() {
   return out;
 }
 
+/** bvs_start_game allows one call per 3 seconds: a quick restart asks once more. */
+const START_RETRY_MS = 3500;
+
+/** Opens a server session for a mission that has just begun: its id, or null when `address` isn't signed in here. */
+export async function startGame(mode, address) {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session || addressOf(session.user) !== address) return null;
+  const start = () => rpc('bvs_start_game', { p_mode: mode });
+  try { return await start(); }
+  catch (e) {
+    if (!/stats:rate/.test(e.message)) throw e;
+    await new Promise((ok) => setTimeout(ok, START_RETRY_MS));
+    return start();
+  }
+}
+
+// ---------- the admin page (admin.html) ----------
+
+export const hasSession = async () => !!(await sb.auth.getSession()).data.session;
+/** { user_id, wallet, is_admin } for this session. */
+export const adminWhoami = () => rpc('bvs_admin_whoami');
+/** One row per wallet for the Pacific-time week starting on `monday` ('YYYY-MM-DD'). Throws 'admin:denied'. */
+export const adminWeekly = (monday) => rpc('bvs_admin_weekly', { p_week_start: monday });
+
 let flushing = null;
 /** Sends the signed-in wallet's waiting games, one at a time; what can't go now waits. */
 export function flushGames() {
@@ -96,6 +120,6 @@ export function flushGames() {
     const { data: { session } } = await sb.auth.getSession();
     const address = getWallet()?.address;
     if (!session || !address || addressOf(session.user) !== address) return;
-    await drain(outbox, address, (g) => rpc('bvs_record_game', { p_mode: g.mode, p_kills: g.kills, p_waves: g.waves }));
+    await drain(outbox, address, (g) => recordGame(rpc, g));
   })().finally(() => { flushing = null; }));
 }
