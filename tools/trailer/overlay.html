@@ -118,21 +118,24 @@
 
   window.draw = (t) => {
     const { I1, I3, I5, I6, W, end, s } = C;
+    const pace = C.cardPace || 1; // < 1 runs the end card faster
+    if (C.captions) {
     caption($('q'), t, 0.55, 4.25, { glitch: true });
     caption($('crack'), t, 5.0, 8.75);
     caption($('hold'), t, 9.45, I1 - 0.08);
     kicker($('k-waves'), t, s.kill[0] + 0.05, s.kill[1] - 0.05);
     kicker($('k-decrypt'), t, s.decrypt[0] + 0.15, s.decrypt[1] - 0.1);
     kicker($('k-core'), t, s.shield[0] + 0.1, s.shield[1] - 0.04);
+    }
 
     // flashes on every drop, the biggest into the end card
     let f = 0;
-    for (const at of [I1, I3, I5, I6]) if (t >= at) f = Math.max(f, 0.75 * (1 - clamp((t - at) / 0.22)) ** 2);
+    for (const at of [I1, I3, I5, I6]) if (at !== undefined && t >= at) f = Math.max(f, 0.75 * (1 - clamp((t - at) / 0.22)) ** 2);
     if (t >= W - 0.04) f = Math.max(f, (1 - clamp((t - W) / 0.9)) ** 1.6);
     $('flash').style.opacity = f;
 
     // end card
-    const e = t - W;
+    const e = (t - W) / pace;
     $('end').style.opacity = e >= 0 ? 1 : 0;
     if (e >= 0) {
       $('art').style.transform = `scale(${1.0 + e * 0.012})`;

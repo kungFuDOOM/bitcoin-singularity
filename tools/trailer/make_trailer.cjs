@@ -2,7 +2,7 @@
 /*
  * Renders the game trailer: in-engine footage, the game's own score and sound effects, titles.
  *
- *   node tools/trailer/make_trailer.cjs [--preview] [--shots a,b] [--workers 2] [--skip-capture]
+ *   node tools/trailer/make_trailer.cjs [--cut trailer|gameplay] [--preview] [--shots a,b] [--workers 2] [--skip-capture]
  *                                       [--work DIR] [--out FILE]
  *
  * 1. Renders the score with the game's music engine (music.html) and reads back when each
@@ -27,40 +27,49 @@ const FPS = 30;
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
 const flag = (name) => process.argv.includes(`--${name}`);
 const PREVIEW = flag('preview');
-const WORK = path.resolve(arg('work', path.join(ROOT, '..', 'bitcoin-singularity-trailer')));
-const OUT = path.resolve(arg('out', path.join(ROOT, 'trailer', 'bitcoin-vs-the-singularity-trailer.mp4')));
+const CORE_BAR = 2; // 120 BPM
+
+/**
+ * The cuts. Each has a score (drops into wave levels, then the victory sting WIN_BARS bars of
+ * the climax later), a shot list as [name, end time] (each shot starts where the last ended,
+ * times come from when the drops land: I1, I3, I5, I6 and W for the sting) and an end card.
+ */
+const CUTS = {
+  /** 64 s: cold open, montage, core fight, end card. */
+  trailer: {
+    file: 'bitcoin-vs-the-singularity-trailer.mp4',
+    score: { seconds: 65, drops: [[1, 12], [3, 22], [5, 32], [6, 40.5]] },
+    winBars: 7, endCard: 9.25, captions: true,
+    edit: (c) => [
+      ['opening', 4.5], ['core', 9.0], ['squad', c.I1],
+      ['wave1', c.I1 + 2.5], ['sentinel', c.I1 + 5.0], ['squadfire', c.I1 + 7.5], ['kill', c.I3],
+      ['phase', c.I3 + 2.4], ['overcharge', c.I3 + 4.8], ['orbit', c.I3 + 7.2], ['decrypt', c.I5],
+      ['sentkill', c.I5 + (c.I6 - c.I5) * 0.27], ['charge', c.I5 + (c.I6 - c.I5) * 0.54],
+      ['slide', c.I5 + (c.I6 - c.I5) * 0.77], ['shield', c.I6],
+      ['corefps', c.I6 + 2 * CORE_BAR], ['coreorbit', c.I6 + 4 * CORE_BAR], ['corelow', c.I6 + 5 * CORE_BAR], ['coredeath', c.W],
+    ],
+  },
+  /** 30 s, nearly all first-person play: straight in on WAVE 3, then wave 5, the core, a short end card. */
+  gameplay: {
+    file: 'bitcoin-vs-the-singularity-gameplay-trailer.mp4',
+    score: { seconds: 32, drops: [[3, 0.35], [5, 10.4], [6, 18.2]] },
+    winBars: 4, endCard: 3.8, captions: false, cardPace: 0.55,
+    edit: (c) => [
+      ['g_qubit', c.I3 + 3.3], ['g_east', c.I3 + 6.5], ['g_sentinel', c.I5],
+      ['g_wave5', c.I5 + (c.I6 - c.I5) * 0.52], ['g_phase', c.I6],
+      ['g_core', c.I6 + 2 * CORE_BAR], ['g_kill', c.W],
+    ],
+  },
+};
+const CUT = CUTS[arg('cut', 'trailer')];
+const WORK = path.resolve(arg('work', path.join(ROOT, '..', `bitcoin-singularity-${arg('cut', 'trailer')}`)));
+const OUT = path.resolve(arg('out', path.join(ROOT, 'trailer', CUT.file)));
 const WORKERS = +arg('workers', 2);
 const ONLY = arg('shots', '') ? arg('shots').split(',') : null;
 const [W, H] = PREVIEW ? [960, 540] : [1920, 1080];
-
-/** The score: title, then drops into waves 1, 3 and 5 and the core, then the victory sting. */
-const SCORE = { seconds: 65, drops: [[1, 12], [3, 22], [5, 32], [6, 40.5]] };
-const CORE_BAR = 2; // 120 BPM
-const WIN_BARS = 7;
-const END_CARD = 9.25;
-
-/** Shot list as [name, end time]; each starts where the last ended. */
-const edit = (c) => [
-  ['opening', 4.5],
-  ['core', 9.0],
-  ['squad', c.I1],
-  ['wave1', c.I1 + 2.5],
-  ['sentinel', c.I1 + 5.0],
-  ['squadfire', c.I1 + 7.5],
-  ['kill', c.I3],
-  ['phase', c.I3 + 2.4],
-  ['overcharge', c.I3 + 4.8],
-  ['orbit', c.I3 + 7.2],
-  ['decrypt', c.I5],
-  ['sentkill', c.I5 + (c.I6 - c.I5) * 0.27],
-  ['charge', c.I5 + (c.I6 - c.I5) * 0.54],
-  ['slide', c.I5 + (c.I6 - c.I5) * 0.77],
-  ['shield', c.I6],
-  ['corefps', c.I6 + 2 * CORE_BAR],
-  ['coreorbit', c.I6 + 4 * CORE_BAR],
-  ['corelow', c.I6 + 5 * CORE_BAR],
-  ['coredeath', c.W],
-];
+const SCORE = CUT.score;
+/** Cinematic (third-person) shots, whose effects sit further back in the mix. */
+const CINE = new Set(['opening', 'core', 'squad', 'sentinel', 'squadfire', 'phase', 'orbit', 'charge', 'shield', 'coreorbit', 'corelow']);
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
@@ -91,10 +100,10 @@ async function main() {
     await audioPage.waitForFunction('window.ready');
     let cues = { drops: SCORE.drops };
     const probe = await audioPage.evaluate((plan) => window.render(plan), { ...SCORE, win: 0 });
-    const impacts = probe.marks.filter((m) => m.kind === 'impact').map((m) => m.t);
-    const [I1, I3, I5, I6] = impacts;
-    const Wt = I6 + WIN_BARS * CORE_BAR;
-    cues = { I1, I3, I5, I6, W: Wt, end: Wt + END_CARD };
+    cues = {};
+    for (const m of probe.marks) if (m.kind === 'impact') cues[`I${m.level}`] = m.t;
+    const Wt = cues.I6 + CUT.winBars * CORE_BAR;
+    Object.assign(cues, { W: Wt, end: Wt + CUT.endCard, captions: CUT.captions, cardPace: CUT.cardPace || 1 });
     const score = await audioPage.evaluate((plan) => window.render(plan), { ...SCORE, win: Wt });
     log('score cues', JSON.stringify(score.marks.map((m) => [m.kind, +m.t.toFixed(3)])));
     if (!PREVIEW) writePcm(score.pcm, score.rate, path.join(WORK, 'score.wav'));
@@ -102,7 +111,7 @@ async function main() {
     /* 2. footage */
     const shots = [];
     let from = 0;
-    for (const [name, end] of edit(cues)) {
+    for (const [name, end] of CUT.edit(cues)) {
       const f0 = Math.round(from * FPS), f1 = Math.round(end * FPS);
       shots.push({ name, start: from, end, f0, frames: f1 - f0 });
       from = end;
@@ -132,7 +141,7 @@ async function main() {
       // let the first frames settle (shader compiles, shadow maps)
       for (let i = 0; i < 3; i++) await page.evaluate(() => window.__step(16));
       await page.addScriptTag({ path: director });
-      await page.evaluate(([n, c]) => window.__trailer.setup(n, c), [shot.name, shot.frames]);
+      await page.evaluate(([n, c, at]) => window.__trailer.setup(n, c, at), [shot.name, shot.frames, { start: shot.start, cues }]);
       const wanted = PREVIEW ? [0, Math.floor(shot.frames / 2), shot.frames - 1] : [...Array(shot.frames).keys()];
       let sfx = [];
       const t0 = Date.now();
@@ -164,7 +173,7 @@ async function main() {
     if (PREVIEW) { log(`previews in ${path.join(WORK, 'preview')}`); return; }
 
     /* 3. sound effects */
-    const cine = new Set(['opening', 'core', 'squad', 'sentinel', 'squadfire', 'phase', 'orbit', 'charge', 'shield', 'coreorbit', 'corelow']);
+    const cine = CINE;
     const events = shots.flatMap((s) => (sfxByShot[s.name] || [])
       .filter(([t]) => t < s.end)
       .map(([t, name, vol, pan]) => [t, name, vol * (cine.has(s.name) ? 0.55 : 1), pan]));

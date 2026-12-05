@@ -94,10 +94,19 @@ in-engine: real gameplay footage, the game's own score and sound effects, and ti
 game's type. The cuts land on the score's drops into waves 1, 3 and 5 and the core, and the
 end card hits on the victory fanfare.
 
+`trailer/bitcoin-vs-the-singularity-gameplay-trailer.mp4` is a 30-second cut that is nearly all
+first-person play: it opens on a sprint into a Quantum Overcharge cell as WAVE 3 drops, then
+East Block, a Sentinel, WAVE 5, Phase Drones, the shield coming down and CORE DESTROYED, with a
+short end card. `trailer/bitcoin-vs-the-singularity-teaser.mp4` is a 30-second re-cut of the
+long trailer's footage.
+
 ```sh
-node tools/trailer/make_trailer.cjs --preview   # 3 small stills per shot, a few minutes
-node tools/trailer/make_trailer.cjs             # full render, about 50 minutes with 2 workers
+node tools/trailer/make_trailer.cjs --preview                  # 3 small stills per shot, a few minutes
+node tools/trailer/make_trailer.cjs                            # full render, about 50 minutes with 2 workers
+node tools/trailer/make_trailer.cjs --cut gameplay --workers 3 # the 30-second gameplay cut, about 25 minutes
 ```
+
+The cuts (score, shot list, end card) are `CUTS` in `make_trailer.cjs`.
 
 | File | Role |
 | --- | --- |

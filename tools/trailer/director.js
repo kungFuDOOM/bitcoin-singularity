@@ -59,6 +59,14 @@
   };
   const squad = (spots, yaw = Math.PI) => g.teammates.forEach((t, i) => { if (spots[i]) place(t, spots[i][0], spots[i][1], yaw); });
   const hideSquad = () => g.teammates.forEach((t) => { t.posed = true; t.pos.set(0, -50, 400); t.model.root.position.copy(t.pos); });
+  /** Seconds from the start of the current shot to a music cue (I3, I5, I6, W). */
+  let info = { start: 0, cues: {} };
+  const cue = (k) => (info.cues[k] ?? Infinity) - info.start;
+  /** Clears a banner and callouts left over from staging, when the shot shouldn't repeat them. */
+  const quiet = () => {
+    g.hud.bannerT = 0; document.getElementById('banner').classList.remove('show');
+    document.getElementById('toasts').innerHTML = '';
+  };
   /** Keeps the squad where it was placed (it still turns and fires), for shots framed round it. */
   const holdSquad = () => g.teammates.forEach((t) => {
     const nav = t.navigate;
@@ -475,6 +483,141 @@
       },
       before(t) { if (t >= 1.0 && g.core.alive) { g.core.hp = 0; g.winSequence(); } },
     },
+
+    /* ───── gameplay cut: first person throughout ───── */
+
+    /** WAVE 3 at North Node: run onto the quantum cell, overcharge, shred the wave. */
+    g_qubit: {
+      fps: true, decrypt: 34,
+      setup() {
+        place(g.player, 0.4, -16.5); g.player.yaw = 0; g.player.pitch = -0.04;
+        squad([[-3.6, -15.5], [3.8, -15], [5, -18]], 0);
+        G.skipToWave(2); g.queue = []; quiet();
+        g.phase = 'intermission'; g.timer = 1e9;
+        g.removePickups(() => true);
+        this.cell = g.dropQubit(new V3(0.3, 0, -23.2), 60);
+        for (const [x, z, type] of [[-3.5, -35, 'grunt'], [3, -37, 'phase'], [0, -40, 'grunt'], [-6.5, -38, 'phase'], [5.5, -33, 'grunt'], [1.5, -43, 'grunt']]) spawn(type, x, z);
+        return 0;
+      },
+      before(t) {
+        if (t < cue('I3')) g.hud.objective(`STOP THE QUANTUM DECRYPTION — first contact in ${Math.max(1, Math.ceil(cue('I3') - t))}…`);
+        if (t >= cue('I3') && !this.waved) { this.waved = true; g.startWave(3); g.queue = []; g.removePickups((k) => k.type === 'qubit'); } },
+      command(t, dt) {
+        if (!g.player.overcharged) return { forward: 1, sprint: t > 0.15 };
+        // overcharged: settle the sights, open fire on the drop
+        const a = aim(dt, { rate: 9, cone: 0.05 });
+        return { ...a, fire: a.fire && t >= cue('I3') - 0.05, forward: t < cue('I3') ? 0.3 : 0, strafe: t > cue('I3') ? Math.sin(t * 1.7) * 0.4 : 0 };
+      },
+    },
+
+    /** East Block: down the sights, headshot after headshot. */
+    g_east: {
+      fps: true, decrypt: 41,
+      setup() {
+        G.skipToWave(4); g.queue = [];
+        place(g.player, 21.5, 0.8); face(33, 1.9, 0);
+        squad([[21.8, -3.6], [21.5, 4.6], [18.5, 2.5]], -Math.PI / 2);
+        for (const [x, z] of [[32.5, -3], [35, 2], [31, 4.5], [37.5, -1.5], [39, 3]]) spawn('grunt', x, z);
+        return 0.25;
+      },
+      before(t) {
+        if (t >= 1.3 && t - DT < 1.3) for (const [x, z] of [[36, -4.5], [38.5, 1], [34, 5.5]]) spawn('grunt', x, z);
+      },
+      command(t, dt) { return aim(dt, { rate: 12, cone: 0.018, ads: true }); },
+    },
+
+    /** Ledger West: trading fire with a Sentinel until it drops. */
+    g_sentinel: {
+      fps: true, decrypt: [48, 52],
+      setup() {
+        G.skipToWave(4); g.queue = [];
+        place(g.player, -16.5, 0.6); face(-28, 2.4, 0);
+        squad([[-15, -3.2], [-14.5, 3.6], [-12.5, 1]], -Math.PI / 2);
+        this.s = spawn('sentinel', -26.5, 0.5, { hp: 520 });
+        spawn('grunt', -31, -4); spawn('grunt', -32, 5);
+        return 0.6;
+      },
+      begin() { quiet();
+      },
+      command(t, dt) { return { ...aim(dt, { rate: 9, cone: 0.07, head: false, pick: () => (this.s.alive ? [this.s] : g.enemies) }), strafe: Math.sin(t * 1.3 + 1) * 0.8, crouch: t > 1.2 && t < 2.2 }; },
+    },
+
+    /** WAVE 5: sprint in from the side street and slide into the Core Gate fight. */
+    g_wave5: {
+      fps: true, decrypt: 63,
+      setup() {
+        place(g.player, -15.5, 7.5); g.player.yaw = -1.86; g.player.pitch = 0;
+        squad([[-17.5, 4.5], [-17.5, 10.5], [-19.5, 7.5]], -Math.PI / 2);
+        G.skipToWave(5); g.queue = [];
+        for (const [x, z, type] of [[-2, 12.5, 'grunt'], [1.5, 9.5, 'phase'], [0, 15.5, 'grunt'], [3, 13, 'grunt'], [5, 8.5, 'grunt']]) spawn(type, x, z);
+        return 0;
+      },
+      command(t, dt) {
+        if (t < 0.7) return { forward: 1, sprint: true };
+        if (t < 0.77) return { forward: 1, sprint: true, crouch: true, crouchPressed: true };
+        if (t < 1.4) return { forward: 1, crouch: true, ...aim(dt, { rate: 10, cone: 0.06 }) };
+        return { ...aim(dt, { rate: 11, cone: 0.05 }), strafe: -0.5 };
+      },
+    },
+
+    /** Phase Drones blinking round the player; tracking them across the street. */
+    g_phase: {
+      fps: true, decrypt: 70,
+      setup() {
+        G.skipToWave(5); g.queue = [];
+        place(g.player, 0.5, 29); face(0, 1.6, 18);
+        squad([[-4.8, 28.6], [5.6, 28.2], [6.2, 31]]);
+        this.d = [[-3.5, 18.5], [3.5, 16.5], [0.5, 13.5], [-6, 15]].map(([x, z]) => spawn('phase', x, z, { hp: 150 }));
+        this.d.forEach((d) => { d.phaseT = 99; });
+        return 0.2;
+      },
+      before(t) {
+        // a jump roughly every half second, from whichever drone is not in the sights
+        if (Math.floor(t / 0.55) !== Math.floor((t - DT) / 0.55)) {
+          const free = this.d.filter((d) => d.alive && d !== bot.target);
+          if (free.length) free[Math.floor(Math.random() * free.length)].phaseJump(g);
+        }
+      },
+      begin() { quiet(); },
+      command(t, dt) { return { ...aim(dt, { rate: 13, cone: 0.045 }), strafe: Math.sin(t * 1.9) * 0.25 }; },
+    },
+
+    /** QUANTUM SHIELD DOWN: from the west side of the plaza, everything into the core. */
+    g_core: {
+      fps: true, decrypt: [66, 58],
+      setup() {
+        G.skipToWave(6); g.spawnT = 1e9;
+        g.core.shieldPower = 0;
+        place(g.player, -11.5, 3.5); face(0, 4.7, 0);
+        squad([[-13.5, 0], [-13, 7.5], [-15.5, 3.5]], -Math.PI / 2);
+        spawn('grunt', -3, 13); spawn('phase', 6, 9); spawn('grunt', 5, -8);
+        g.setOvercharge(true);
+        return 0;
+      },
+      command(t, dt) { return { ...aim(dt, { core: true, rate: 8, cone: 0.09 }), strafe: Math.sin(t * 1.2) * 0.35 }; },
+      after() { g.core.hp = Math.max(g.core.hp, g.core.maxHp * 0.45); },
+    },
+
+    /** The last burst and CORE DESTROYED. */
+    g_kill: {
+      fps: true, decrypt: 47,
+      setup() {
+        G.skipToWave(6); g.spawnT = 1e9;
+        g.core.shieldPower = 0; g.core.hp = g.core.maxHp * 0.08;
+        quiet();
+        place(g.player, 7.5, 11); face(0, 4.7, 0);
+        squad([[4, 12.5], [10.5, 8], [9.5, 13.5]]);
+        g.setOvercharge(true);
+        return 0;
+      },
+      command(t, dt) {
+        if (g.core.alive) return aim(dt, { core: true, rate: 8, cone: 0.1 });
+        const p = g.player;
+        p.pitch = damp(p.pitch, 0.4, 1.4, dt);
+        return { forward: -0.3 };
+      },
+      before(t) { if (t >= 1.5 && g.core.alive) { g.core.hp = 0; g.winSequence(); } },
+    },
   };
 
   /* ───────────── hooks ───────────── */
@@ -548,8 +691,9 @@
   window.__trailer = {
     shots: Object.keys(SHOTS),
     /** Stages a shot and runs its warm-up without rendering. */
-    setup(name, count) {
+    setup(name, count, at) {
       shot = SHOTS[name];
+      if (at) info = at;
       frames = count;
       const warm = shot.setup() || 0;
       // in first person the squad holds its marks, so nobody wanders across the line of fire
@@ -559,6 +703,7 @@
       const n = Math.max(1, Math.round(warm * FPS));
       for (let i = 0; i < n; i++) { t = (i - n) * DT; k = 0; advance(); }
       t = 0; k = 0;
+      if (shot.begin) shot.begin();
       recording = true;
       bot.target = null;
     },
