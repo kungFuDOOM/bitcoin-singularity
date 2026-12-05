@@ -23,6 +23,7 @@ import { takePhantomReturn, phantomWaiting } from './profile/phantomReturn.js';
 import { RESUME_KEY } from './profile/staleBuild.js';
 import { createStats, syncStats } from './profile/stats.js';
 import { mountCoinCa } from './ui/coinCa.js';
+import { getWallet } from './profile/wallet.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -185,9 +186,17 @@ async function boot() {
     inRoom: () => !!online?.info.role,
     onTitle: () => game.state === 'title',
     playing: () => game.state === 'playing',
-    onChange: () => online?.profileChanged(),
+    onChange: () => { paintProfileButton(); online?.profileChanged(); },
   }))).catch((err) => { profileLoading = null; notice('COULD NOT LOAD THE PROFILE'); throw err; }));
   function openProfile() { audio.unlock(); loadProfile().then((s) => { if (game.state !== 'playing') s.open(); }).catch(console.error); }
+  /** Signed out, the title button says how to get a profile. */
+  function paintProfileButton() {
+    const button = $('profile-btn'), signedOut = !getWallet();
+    button.classList.toggle('signed-out', signedOut);
+    button.querySelector('.pf-main').textContent = signedOut ? 'SIGN IN WITH PHANTOM' : 'PROFILE';
+    button.querySelector('.pf-sub').hidden = !signedOut;
+  }
+  paintProfileButton();
   $('profile-btn').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); openProfile(); });
   canvas.addEventListener('mousedown', () => { audio.unlock(); if (game.state === 'playing' && !input.locked) input.lock(); });
   document.addEventListener('pointerlockchange', () => {
