@@ -169,12 +169,15 @@ Kept per owner (`guest`, or the signed-in wallet) in `localStorage` (`bvs.profil
 - **Co-op** if another human was in it at any time; a host alone in a room is playing Solo.
 - **Kills** are the player's own. AI teammates' kills count for nobody. The host counts each guest's kills and sends that
   guest their own in the snapshots.
-- **Waves cleared** are numbered waves (1-5) completed while the player was in the game, downed or not. The core fight is not
-  a wave in the game's model (clearing wave 5 starts it), so a victory is 5. Best wave shows `CORE` if it was reached.
+- **Waves cleared** are numbered waves (1-10) completed while the player was in the game, downed or not. The core fight is not
+  a wave in the game's model (clearing wave 10 starts it), so a victory is 10. Best wave shows `CORE` if it was reached.
 
 With the backend on, each finished game of a signed-in player is also sent to `bvs_record_game(mode, kills, waves)` and the
 profile shows the account totals. Caps: 500 kills and 6 waves a game, one record per 10 seconds, 200 a day. Games that can't
-be sent (page closing, offline, rate limit) wait in `bvs.profile.outbox` for the next load or game.
+be sent (page closing, offline, rate limit) wait in `bvs.profile.outbox` for the next load or game. A record refused as
+`stats:invalid` is dropped, except a game of more than 6 waves (the server's cap predates the ten-wave game): that one is
+offered up to three times, a day apart, and then dropped, so account totals miss it unless the cap is raised first. Nothing
+about this is shown to the player.
 
 **These stats are not cheat-proof.** The browser reports them (and a co-op guest relays what the host's browser says). The
 caps only stop nonsense. Trustworthy stats or leaderboards would need a server that runs or verifies the match.

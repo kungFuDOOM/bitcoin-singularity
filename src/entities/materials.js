@@ -35,6 +35,8 @@ export function makeCharacterMaterials(assets, mats, metalEnv) {
     armor: std({ color: 0xaab3c2, metalness: 0.9, roughness: 0.27, bumpMap: metal.bumpMap, bumpScale: 0.3, envMap: metalEnv, envMapIntensity: 1.6 }),
     gunmetal: std({ color: 0x5d6572, metalness: 0.85, roughness: 0.34, envMap: metalEnv, envMapIntensity: 1.35 }),
     sentinelArmor: std({ color: 0x5e4a52, metalness: 0.9, roughness: 0.3, bumpMap: metal.bumpMap, bumpScale: 0.3, envMap: metalEnv, envMapIntensity: 1.55 }),
+    // the Warden: Sentinel plate tinted a hot gold
+    eliteArmor: std({ color: 0x9a6a18, metalness: 0.9, roughness: 0.28, bumpMap: metal.bumpMap, bumpScale: 0.3, emissive: 0x2a0d00, envMap: metalEnv, envMapIntensity: 1.7 }),
     helmetShell: std({ color: 0x566236, roughness: 0.58, metalness: 0.18, emissive: 0x0b1005 }),
     strap: std({ color: 0x4a4228, roughness: 0.85 }),
     redGlow: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 0.04, 0.015), vertexColors: true }),
@@ -48,6 +50,7 @@ export function makeCharacterMaterials(assets, mats, metalEnv) {
   // back-light: cold on the machines, warm on the coins, so both read against the haze
   for (const k of ['armor', 'gunmetal', 'sentinelArmor']) rimLit(M[k], 0x8cc4ff, k === 'gunmetal' ? 0.55 : 0.8);
   rimLit(M.phaseArmor, 0x66e0ff, 0.9);
+  rimLit(M.eliteArmor, 0xffb040, 1.1);
   for (const k of ['gold', 'orange']) rimLit(M[k], 0xffd27a, 0.6);
   for (const k of ['helmetShell', 'helmet']) rimLit(M[k], 0xc8dcb0, 0.35);
   rimLit(M.faceBack, 0xffd27a, 0.35);

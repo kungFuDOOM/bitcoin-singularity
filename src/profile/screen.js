@@ -10,6 +10,7 @@ import { createPhantomSheet } from './phantomSheet.js';
 import { guardStaleBuild } from './staleBuild.js';
 import { loadBackend } from './config.js';
 import { statsFor, syncStats } from './stats.js';
+import { WAVE_COUNT } from '../game/waves.js';
 
 const el = (tag, cls = '', text = '') => {
   const e = document.createElement(tag);
@@ -19,7 +20,7 @@ const el = (tag, cls = '', text = '') => {
 };
 
 const ROWS = [['games', 'GAMES'], ['kills', 'KILLS'], ['waves', 'WAVES CLEARED'], ['best', 'BEST WAVE']];
-const waveText = (n) => (!n ? '—' : n > 5 ? 'CORE' : String(n));
+const waveText = (n) => (!n ? '—' : n > WAVE_COUNT ? 'CORE' : String(n));
 
 /**
  * app: inRoom() — online name changes only reach a new room; onTitle() — the title screen is up; playing() — a mission is

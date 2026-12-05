@@ -11,7 +11,7 @@ import { cleanName } from './profileName.js';
 
 // Bump when the snapshot format or the map changes, so old and new versions of the game
 // don't try to play together.
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 export const MAX_GUESTS = 3;
 export const CODE_LENGTH = 8; // 24^8: about 110 billion codes
 const PREFIX = 'bvs-';

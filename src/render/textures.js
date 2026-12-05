@@ -149,7 +149,6 @@ export function makeMaterials() {
     cloth: std(cloth, { roughness: 1, bumpScale: 1.5 }),
     steel: std(metal, { roughness: 0.42, metalness: 0.85, color: 0x777a80 }),
     char: new THREE.MeshStandardMaterial({ color: 0x151210, roughness: 0.95, vertexColors: true }),
-    void: new THREE.MeshStandardMaterial({ color: 0x0d0a09, roughness: 1, vertexColors: true }),
     ember: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.9, 0.18), vertexColors: true }),
   };
   for (const k of ['concrete', 'brick', 'rust', 'cloth', 'steel']) grounded(mats[k]);

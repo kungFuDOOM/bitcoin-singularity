@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BOUND } from '../world/collision.js';
+import { BOUNDS } from '../world/layout.js';
 import { torus } from '../render/builder.js';
 import { rand, TAU } from '../core/utils.js';
 
@@ -96,7 +96,7 @@ export function findPhaseSpot(game, e) {
   for (let i = 0; i < 28; i++) {
     const a = rand(TAU), d = rand(3, 6);
     const x = e.pos.x + Math.cos(a) * d, z = e.pos.z + Math.sin(a) * d;
-    if (Math.abs(x) > BOUND - 1 || Math.abs(z) > BOUND - 1 || !nav.isFree(x, z)) continue;
+    if (x < BOUNDS.minX + 1 || x > BOUNDS.maxX - 1 || z < BOUNDS.minZ + 1 || z > BOUNDS.maxZ - 1 || !nav.isFree(x, z)) continue;
     const spot = new THREE.Vector3(x, 0, z);
     spot.y = collision.floorAt(x, z, e.pos.y, e.radius);
     const pushed = spot.clone();

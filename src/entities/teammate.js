@@ -70,7 +70,7 @@ export class Teammate extends Actor {
     const p = game.leader.pos;
     const spot = p.clone().add(new THREE.Vector3(rand(-3, 3), 0, rand(2, 4)));
     this.reset(p);
-    const j = game.nav.nearestFree(game.nav.cell(spot.x), game.nav.cell(spot.z));
+    const j = game.nav.nearestFree(spot.x, spot.z);
     game.nav.cellCenter(j, this.pos);
     game.fx.flash(this.center(), [3, 1.7, 0.3], 2.4, 0.4);
     game.emit('revive', this.center());

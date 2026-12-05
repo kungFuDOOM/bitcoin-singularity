@@ -6,7 +6,7 @@ import { radialTexture } from '../render/textures.js';
 export function contactShadows(boxes) {
   const pos = [], uv = [], index = [];
   for (const b of boxes) {
-    if (b.miny > 0.05) continue;
+    if (b.miny > 0.05 || b.kind === 'void') continue;
     const w = b.maxx - b.minx, d = b.maxz - b.minz;
     const grow = Math.min(0.85, 0.35 + Math.min(w, d) * 0.3);
     const cx = (b.minx + b.maxx) / 2, cz = (b.minz + b.maxz) / 2, hw = w / 2 + grow, hd = d / 2 + grow;

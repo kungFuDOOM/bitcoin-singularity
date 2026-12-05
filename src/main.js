@@ -4,7 +4,8 @@ import { Pipeline } from './render/pipeline.js';
 import { makeMaterials } from './render/textures.js';
 import { FX } from './render/fx.js';
 import { Viewmodel } from './render/viewmodel.js';
-import { World, FIRES } from './world/world.js';
+import { World, FIRES, RANGES } from './world/world.js';
+import { WAVE_COUNT } from './game/waves.js';
 import { createSky } from './world/sky.js';
 import { ActorShadows } from './world/atmosFx.js';
 import { makeCharacterMaterials } from './entities/materials.js';
@@ -78,7 +79,14 @@ async function boot() {
     world.setFireLights(tier.fires);
     world.motes.pixelRatio = tier.ratio;
     fx.density = tier.density;
+    // LOW, and AUTO once it has had to give up bloom, draw less of the far map
+    const lean = tier.density < 1 || !tier.bloom;
+    world.ranges = lean ? RANGES.lean : RANGES.full;
+    coreDetail = !lean;
+    game?.core.beacon.setDetail(coreDetail);
   };
+  let game, input; // assigned below; the touch layer can call back before then
+  let coreDetail = true;
   pipeline.setQuality(settings.graphics);
   const actorShadows = new ActorShadows(scene);
   const audio = new Audio();
@@ -88,7 +96,6 @@ async function boot() {
   audio.onEffect = (name, amount) => { if (name === 'glitch') music.glitch(); else music.duck(amount); };
   const hud = new HUD();
   const pad = new Gamepads();
-  let game, input; // assigned below; the touch layer can call back before then
   let scheme = '';
   const refreshScheme = () => {
     const next = pad.connected ? 'pad' : touch.active ? 'touch' : 'kb';
@@ -115,6 +122,7 @@ async function boot() {
   });
   input = new Input(canvas, { touch, pad });
   game = new Game({ scene, camera, world, fx, audio, music, hud, viewmodel, materials: M });
+  game.core.beacon.setDetail(coreDetail);
   game.rumble = (strong, weak, ms) => { if (input.lastDevice === 'pad') pad.rumble(strong, weak, ms); };
 
   const stats = createStats(game);
@@ -164,7 +172,7 @@ async function boot() {
     $('end-kills').textContent = game.kills;
     $('end-heads').textContent = game.headshots;
     $('end-score').textContent = game.score.toLocaleString('en-US');
-    $('end-wave').textContent = game.wave > 5 ? 'CORE' : `${game.wave} / 5`;
+    $('end-wave').textContent = game.wave > WAVE_COUNT ? 'CORE' : `${game.wave} / ${WAVE_COUNT}`;
   };
 
   const slider = $('sens');
@@ -299,7 +307,7 @@ async function boot() {
       }
       world.update(time, camera);
       world.quantum.setRecovered(game.decrypt);
-      game.core.update(dt, time, fx);
+      game.core.update(dt, time, fx, camera.position);
       actorShadows.update([...game.teammates, ...game.enemies].filter((a) => a.alive), world.collision);
       fx.update(dt, camera.position);
       const p = game.player;

@@ -1,21 +1,33 @@
 import * as THREE from 'three';
-import { SPAWNS } from './world.js';
+import { CITY_SPAWNS, SPAWNS } from './world.js';
 
 /**
- * One fighting area per wave. `at` is the marked spot, `spawns` how many of the
- * nearest spawn points feed the wave, `ammo` the crates laid out round the ring
- * during the break, clear of the street furniture.
+ * One fighting area per wave, in order along the push north to the core. `at` is the
+ * marked spot, `spawns` how many of the nearest spawn points feed the wave, `ammo` the
+ * crates laid out round the ring during the break, clear of the street furniture.
  */
 export const AREAS = [
   { name: 'GENESIS ROW', at: [0, 40], spawns: 5, ammo: [] },
+  { name: 'LEDGER WEST', at: [-24, 0], spawns: 4, ammo: [[-22, -4], [-20.2, 0.8], [-28.4, 0]] },
   { name: 'EAST BLOCK', at: [27, 0], spawns: 4, ammo: [[30.9, 2], [23.1, -2], [24.2, 3]] },
   { name: 'NORTH NODE', at: [0, -25], spawns: 5, ammo: [[-3, -21.8], [3, -28.2], [-3.2, -28]] },
-  { name: 'LEDGER WEST', at: [-24, 0], spawns: 4, ammo: [[-22, -4], [-20.2, 0.8], [-28.4, 0]] },
-  { name: 'CORE GATE', at: [0, 17], spawns: 5, ammo: [[-1.9, 21], [1.9, 13], [4, 18.9]] },
+  { name: 'HASH ALLEY', at: [0, -63], spawns: 5, ammo: [[-2.5, -60], [2.5, -66], [-2.8, -67.5]] },
+  { name: 'MEMPOOL YARDS', at: [-10, -93], spawns: 6, ammo: [[-13.5, -90], [-6.5, -96.5], [-14, -96.5]] },
+  { name: 'HALVING BRIDGE', at: [0, -123], spawns: 6, ammo: [[-4, -120], [4, -125], [-4.2, -126.5]] },
+  { name: 'COLD STORAGE', at: [14, -151], spawns: 6, ammo: [[10.5, -148], [17.5, -154], [10.8, -155]] },
+  { name: 'ORPHAN BLOCKS', at: [-10, -178], spawns: 6, ammo: [[-13.5, -176], [-7, -181], [-13, -182]] },
+  { name: 'CORE GATE', at: [0, -202], spawns: 7, ammo: [[-3, -199], [3, -204], [-3.4, -205]] },
 ].map((a) => {
   const dist = ([x, z]) => Math.hypot(x - a.at[0], z - a.at[1]);
-  return { ...a, spawns: [...SPAWNS].sort((p, q) => dist(p) - dist(q)).slice(0, a.spawns) };
+  // the old city keeps its own spawn points
+  if (a.at[1] > -50) return { ...a, spawns: [...CITY_SPAWNS].sort((p, q) => dist(p) - dist(q)).slice(0, a.spawns) };
+  // further north the machines should mostly come from ahead, and from far enough off to be allowed in
+  const rank = (s) => dist(s) + (s[1] > a.at[1] + 10 ? 25 : 0);
+  return { ...a, spawns: SPAWNS.filter((s) => dist(s) > 20).sort((p, q) => rank(p) - rank(q)).slice(0, a.spawns) };
 });
+
+/** Where the machines pour in during the core fight: the arena and the ground before the gate. */
+export const CORE_SPAWNS = SPAWNS.filter(([, z]) => z < -195);
 
 /** How close the player has to get for an area to count as reached. */
 export const AREA_RADIUS = 7;
