@@ -5,21 +5,18 @@ import { Enemy } from '../entities/enemy.js';
 import { SingularityCore } from '../entities/core.js';
 import { Nav } from '../world/nav.js';
 import { SPAWNS } from '../world/world.js';
-import { AREAS, AREA_RADIUS, AreaMarker, CrateTag } from '../world/areas.js';
+import { AREAS, AREA_RADIUS, CORE_SPAWNS, AreaMarker, CrateTag } from '../world/areas.js';
+import { BOUNDS } from '../world/layout.js';
+import { WAVES, WAVE_COUNT, WAVE_NOTES, musicLevel } from './waves.js';
 import { rbox } from '../render/builder.js';
 import { OVERCHARGE, createQubit, animateQubit } from '../entities/quantum.js';
 import { CYAN, VIOLET } from '../render/quantumTextures.js';
 import { rand, pick, raySphere } from '../core/utils.js';
 
-export const WAVES = [
-  { grunt: 6, sentinel: 0, alive: 5 },
-  { grunt: 9, sentinel: 0, alive: 6 },
-  { grunt: 7, phase: 3, sentinel: 1, alive: 7 },
-  { grunt: 8, phase: 4, sentinel: 2, alive: 8 },
-  { grunt: 8, phase: 5, sentinel: 3, alive: 9 },
-];
-const WAVE_NOTES = ['The Singularity is decrypting Bitcoin', 'Qubit relays are feeding the core', 'Phase Drones detected', 'Entangled swarm — Sentinels shimmering', 'Quantum decryption surging'];
-const NAMES = { grunt: 'Grunt', phase: 'Phase Drone', sentinel: 'Sentinel' };
+export { WAVES };
+const NAMES = { grunt: 'Grunt', phase: 'Phase Drone', sentinel: 'Sentinel', elite: 'Warden' };
+/** Machines get this much tougher with every wave. */
+const HP_PER_WAVE = 0.025;
 /** Seconds a downed player waits online before coming back (the same as a teammate). */
 export const REVIVE = 18;
 /** Seconds between waves: time to run to the next area and grab ammo. */
@@ -33,10 +30,10 @@ export const DECRYPT = {
   start: 12,
   intermission: 0.08,
   breakScale: 7 / BREAK, // a break between waves adds as much in total as a 7 s one at the rate above
-  wave: [0.19, 0.019], // base %/s, plus per living machine
+  wave: [0.125, 0.0125], // base %/s, plus per living machine; eased for a ten-wave match
   core: [0.22, 0.008],
-  kill: { grunt: 0.3, phase: 0.5, sentinel: 1.5 },
-  waveClear: 2,
+  kill: { grunt: 0.3, phase: 0.5, sentinel: 1.5, elite: 3 },
+  waveClear: 3,
   coreDamage: 20, // total pushed back by chewing through the whole core
   warnings: [[50, 'SATOSHI', 'Decryption past 50%. Keep dropping them!'], [75, 'HODL', '75% decrypted! Stop that core!'], [90, 'LASER EYES', 'It\'s about to crack Bitcoin! MOVE!']],
 };
@@ -137,11 +134,14 @@ export class Game {
     for (let i = 0; i < phased; i++) this.queue.splice(1 + Math.floor((i * this.queue.length) / phased), 0, 'phase');
     const regular = this.queue.length;
     for (let i = 0; i < w.sentinel; i++) this.queue.splice(Math.floor(regular * (0.4 + (0.5 * i) / w.sentinel)) + i, 0, 'sentinel');
+    // the Warden walks in once the wave is under way
+    for (let i = 0; i < (w.elite || 0); i++) this.queue.splice(Math.floor(this.queue.length * 0.35), 0, 'elite');
     this.spawnT = 0.2;
     this.hud.banner(`WAVE ${n}`, WAVE_NOTES[n - 1]);
     this.audio.play('wave');
-    this.music.waveStart(n);
+    this.music.waveStart(musicLevel(n));
     this.emit('wave', n);
+    if (w.elite) this.hud.toast('LASER EYES', 'A Warden is coming. Focus fire!', true);
     if (n === 3) {
       this.dropQubit(this.spotAhead(7), 45);
       this.audio.play('qdrop');
@@ -150,7 +150,7 @@ export class Game {
   }
 
   startCorePhase() {
-    this.wave = WAVES.length + 1;
+    this.wave = WAVE_COUNT + 1;
     this.phase = 'core';
     this.core.shielded = false;
     this.queue = []; this.spawnT = 3;
@@ -191,9 +191,32 @@ export class Game {
     this.core.reset();
     this.removePickups((k) => k.type === 'qubit');
     if (this.decrypt >= 100) { this.decrypt = DECRYPT.start; this.warned = 0; }
-    this.reached = false;
-    if (n > WAVES.length) this.startCorePhase();
-    else this.startWave(Math.max(1, n | 0));
+    for (const b of this.bolts) this.scene.remove(b.mesh);
+    this.bolts.length = 0;
+    const wave = Math.max(1, Math.min(WAVE_COUNT + 1, n | 0));
+    this.teleport(AREAS[Math.min(wave, WAVE_COUNT) - 1]);
+    if (wave > WAVE_COUNT) this.startCorePhase();
+    else this.startWave(wave);
+  }
+
+  /** Stands the whole squad in a district, facing north up the route (debug and test hooks). */
+  teleport(area) {
+    const [x, z] = area.at;
+    const put = (a, dx, dz) => {
+      a.pos.set(x + dx, 0, z + dz); a.vel.set(0, 0, 0); a.vy = 0; a.path = [];
+      this.world.collision.resolve(a.pos, a.radius);
+    };
+    this.humans().forEach((h, i) => {
+      put(h, i * 1.4, 4);
+      h.yaw = 0; h.pitch = 0.04;
+      if (h !== this.player) h.respawns++; // tells an online guest this was a teleport
+    });
+    this.teammates.forEach((t, i) => {
+      if (t.kind === 'player') return;
+      put(t, [-3, 3.2, 4.2][i], [2, 3.5, 1][i]);
+      t.model.root.position.copy(t.pos);
+    });
+    this.reached = true;
   }
 
   spawnEnemy(type, at) {
@@ -202,15 +225,21 @@ export class Game {
       if (!near.length) near.push(this.player);
       const gap = ([x, z]) => Math.min(...near.map((h) => Math.hypot(x - h.pos.x, z - h.pos.z)));
       const clear = (s) => gap(s) > 24;
-      // waves arrive from the spawn points round their area; the core calls in from everywhere
-      let pool = this.phase === 'wave' ? AREAS[this.wave - 1].spawns.filter(clear) : [];
-      if (!pool.length) pool = SPAWNS.filter(clear);
+      // waves arrive from the spawn points round their area; the core calls in from round its arena
+      const area = this.phase === 'wave' ? AREAS[this.wave - 1] : null;
+      let pool = (area ? area.spawns : this.phase === 'core' ? CORE_SPAWNS : SPAWNS).filter(clear);
+      if (!pool.length) {
+        // somewhere else that is allowed, but never from the far end of the map
+        const from = area ? area.at : [near[0].pos.x, near[0].pos.z];
+        pool = SPAWNS.filter((s) => clear(s) && Math.hypot(s[0] - from[0], s[1] - from[1]) < 70);
+      }
       const spot = pool.length ? pick(pool) : SPAWNS.reduce((a, b) => (gap(b) > gap(a) ? b : a));
       at = new THREE.Vector3(spot[0] + rand(-1.2, 1.2), 0, spot[1] + rand(-1.2, 1.2));
       // the scatter must not carry a machine back inside the safe distance
       if (gap([at.x, at.z]) <= 24) at.set(spot[0], 0, spot[1]);
     }
-    const e = new Enemy(this.scene, this.M, type, at, 1 + Math.max(0, this.wave - 1) * 0.04);
+    const toughness = 1 + Math.max(0, this.wave - 1) * HP_PER_WAVE;
+    const e = new Enemy(this.scene, this.M, type, at, toughness * (type === 'elite' ? WAVES[this.wave - 1]?.eliteHp || 1 : 1));
     this.world.collision.resolve(e.pos, e.radius);
     this.enemies.push(e);
     const c = e.center();
@@ -334,7 +363,7 @@ export class Game {
       this.score += Math.round(e.T.score * 0.25);
       if (Math.random() < 0.25) this.hud.callout(source.name, pick(['Got one!', 'Scrap metal!', 'To the moon!', 'Few understand.']));
     }
-    if (e.kind === 'sentinel' || Math.random() < 0.42) this.dropAmmo(e.pos);
+    if (e.T.heavy || Math.random() < 0.42) this.dropAmmo(e.pos);
     if (this.phase !== 'victory' && Math.random() < OVERCHARGE.dropChance) this.dropQubit(new THREE.Vector3(e.pos.x + 0.7, e.pos.y, e.pos.z));
     return true;
   }
@@ -362,7 +391,7 @@ export class Game {
     this.music.win();
     this.emit('stage', 'victory');
     for (const e of this.enemies) {
-      const away = new THREE.Vector3(e.pos.x, 0, e.pos.z).normalize();
+      const away = new THREE.Vector3(e.pos.x - this.core.pos.x, 0, e.pos.z - this.core.pos.z).normalize();
       e.hp = 0; e.die(this, away);
       this.emit('die', e.id, away, false);
     }
@@ -469,7 +498,7 @@ export class Game {
   /** Brings a downed online player back beside someone still standing. */
   reviveHuman(p) {
     const base = (this.humans().find((h) => h !== p && h.alive) || p).pos;
-    const j = this.nav.nearestFree(this.nav.cell(base.x + rand(-3, 3)), this.nav.cell(base.z + rand(2, 4)));
+    const j = this.nav.nearestFree(base.x + rand(-3, 3), base.z + rand(2, 4));
     const at = this.nav.cellCenter(j);
     p.pos.set(at.x, 0, at.z); p.vel.set(0, 0, 0); p.vy = 0;
     p.hp = p.maxHp; p.downT = 0; p.deadT = 0; p.sinceHit = 99;
@@ -519,10 +548,11 @@ export class Game {
     for (let d = distance; d >= 2.5; d -= 0.75) {
       for (const turn of [0, 0.35, -0.35, 0.8, -0.8, 1.6, -1.6, Math.PI]) {
         const x = p.pos.x - Math.sin(p.yaw + turn) * d, z = p.pos.z - Math.cos(p.yaw + turn) * d;
-        if (Math.abs(x) < 47 && Math.abs(z) < 47 && this.nav.isFree(x, z) && this.world.collision.visible(eye, new THREE.Vector3(x, 0.9, z))) return new THREE.Vector3(x, 0, z);
+        const inside = x > BOUNDS.minX + 2 && x < BOUNDS.maxX - 2 && z > BOUNDS.minZ + 2 && z < BOUNDS.maxZ - 2;
+        if (inside && this.nav.isFree(x, z) && this.world.collision.visible(eye, new THREE.Vector3(x, 0.9, z))) return new THREE.Vector3(x, 0, z);
       }
     }
-    return this.nav.cellCenter(this.nav.nearestFree(this.nav.cell(p.pos.x), this.nav.cell(p.pos.z - 3)));
+    return this.nav.cellCenter(this.nav.nearestFree(p.pos.x, p.pos.z - 3));
   }
 
   dropQubit(pos, life = 25) {
@@ -633,7 +663,7 @@ export class Game {
     if (area && this.humans().some((h) => Math.hypot(h.pos.x - area.at[0], h.pos.z - area.at[1]) < AREA_RADIUS)) this.reached = true;
     if (this.phase === 'intermission') {
       this.timer -= dt;
-      this.music.countdown(this.wave + 1, this.timer);
+      this.music.countdown(musicLevel(this.wave + 1), this.timer);
       const lead = this.wave === 0 ? 'STOP THE QUANTUM DECRYPTION — first contact' : `${this.reached ? 'HOLD' : 'MOVE TO'} ${area.name} — next wave`;
       this.hud.objective(`${lead} in ${Math.max(0, Math.ceil(this.timer))}…`);
       if (this.timer <= 0) this.startWave(this.wave + 1);
@@ -652,7 +682,7 @@ export class Game {
         this.player.reserve = Math.max(this.player.reserve, 180);
         this.player.hp = this.player.maxHp;
         for (const t of this.teammates) { if (!t.alive) t.revive(this); t.hp = t.maxHp; if (t.kind === 'player') t.reserve = Math.max(t.reserve, 180); }
-        if (this.wave >= WAVES.length) this.startCorePhase();
+        if (this.wave >= WAVE_COUNT) this.startCorePhase();
         else this.startBreak();
       }
     } else if (this.phase === 'core') {

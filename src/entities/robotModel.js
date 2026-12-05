@@ -9,6 +9,7 @@ function part(parent, x, y, z, fill) {
   const b = new Builder();
   fill(b);
   b.build(g);
+  for (const mesh of g.children) mesh.castShadow &&= !mesh.material.isMeshBasicMaterial; // lights don't cast
   parent.add(g);
   return g;
 }
@@ -40,8 +41,8 @@ function plate(w, h, d, bottom = 1, top = 1, r = 0.04) {
 const dome = (r, arc) => new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI * arc);
 
 function build(M, type) {
-  const heavy = type === 'sentinel', phase = type === 'phase';
-  const A = heavy ? M.sentinelArmor : phase ? M.phaseArmor : M.armor, B = M.gunmetal, D = M.darkMetal, G = phase ? M.phaseGlow : M.robotRed;
+  const elite = type === 'elite', heavy = elite || type === 'sentinel', phase = type === 'phase';
+  const A = elite ? M.eliteArmor : heavy ? M.sentinelArmor : phase ? M.phaseArmor : M.armor, B = M.gunmetal, D = M.darkMetal, G = phase ? M.phaseGlow : M.robotRed;
   const w = heavy ? 1.18 : 1, t = heavy ? 1.22 : 1; // torso width and limb thickness
   const root = new THREE.Group();
   const names = {};

@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { AREAS } from '../world/areas.js';
+import { SPAWNS } from '../world/world.js';
+import { CORE, BOUNDS } from '../world/layout.js';
+import { WAVE_COUNT } from './waves.js';
 
 const rad = THREE.MathUtils.degToRad;
 
@@ -47,7 +51,21 @@ export function setupDebug(game, { deploy, params, input, tick, music, pipeline,
     },
     /** Runs the main-loop logic without rendering (for slow headless renderers). */
     tick(dt = 1 / 60, n = 1) { for (let i = 0; i < n; i++) tick(dt); },
+    /** 1-10 starts that wave in its district; 11 is the core fight. */
     skipToWave(n) { if (game.state !== 'playing') deploy(false); game.skipToWave(n); },
+    get spawnPoints() { return SPAWNS; },
+    /** The districts in route order. */
+    get districts() { return AREAS.map((a, i) => ({ wave: i + 1, name: a.name, at: a.at, ammo: a.ammo, spawns: a.spawns })); },
+    /** Moves the squad to a district, by wave number or name. */
+    teleport(which) {
+      const area = typeof which === 'number' ? AREAS[which - 1] : AREAS.find((a) => a.name === which);
+      if (!area) return false;
+      if (game.state !== 'playing') deploy(false);
+      game.teleport(area);
+      return true;
+    },
+    /** Swaps to a labelled top-down camera over the whole map (also ?shot=overview). */
+    overview(on = true) { overview(on); },
     setView(yawDeg, pitchDeg = 0) { game.player.yaw = rad(yawDeg); game.player.pitch = rad(pitchDeg); },
     godMode(on = true) { game.player.god = !!on; },
     snapshot() { return [game.player, ...game.teammates, ...game.enemies].map((a) => a.serialize()); },
@@ -55,6 +73,46 @@ export function setupDebug(game, { deploy, params, input, tick, music, pipeline,
     /** Graphics quality, and renderer counters for the last drawn frame. */
     perf() { return pipeline.perf(); },
     raw: game,
+  };
+
+  let labels = null, fogDensity = 0;
+  const overview = (on) => {
+    if (!!labels === !!on) return;
+    const { world, scene } = game;
+    world.showAll = on;
+    world.sky.visible = !on;
+    document.getElementById('hud').style.visibility = on ? 'hidden' : '';
+    if (!on) {
+      scene.fog.density = fogDensity;
+      pipeline.override = null;
+      labels.remove(); labels = null;
+      return;
+    }
+    if (game.state !== 'playing') deploy(false);
+    fogDensity = scene.fog.density;
+    scene.fog.density = 0;
+    // north (towards the core) is to the right
+    const aspect = innerWidth / innerHeight, length = BOUNDS.maxZ - BOUNDS.minZ, width = BOUNDS.maxX - BOUNDS.minX;
+    const halfW = Math.max(length / 2 + 12, (width / 2 + 12) * aspect), halfH = halfW / aspect;
+    const mid = (BOUNDS.minZ + BOUNDS.maxZ) / 2;
+    const cam = new THREE.OrthographicCamera(-halfW, halfW, halfH, -halfH, 1, 900);
+    cam.position.set(0, 400, mid);
+    cam.up.set(-1, 0, 0);
+    cam.lookAt(0, 0, mid);
+    cam.updateMatrixWorld();
+    pipeline.override = cam;
+    labels = document.createElement('div');
+    labels.id = 'overview-labels';
+    const marks = [...AREAS.map((a, i) => [`${i + 1} · ${a.name}`, a.at, '#ffd34a']), ['SINGULARITY CORE', [CORE.x, CORE.z], '#ff5a48']];
+    marks.forEach(([text, [x, z], color], i) => {
+      const at = new THREE.Vector3(x, 0, z).project(cam);
+      const d = document.createElement('div');
+      d.textContent = text;
+      d.style.cssText = `position:fixed;z-index:99;left:${(at.x * 0.5 + 0.5) * 100}%;top:${(-at.y * 0.5 + 0.5) * 100}%;transform:translate(-50%,${i % 2 ? '40%' : '-140%'});`
+        + `font:700 ${innerWidth < 1000 ? 9 : 13}px sans-serif;color:${color};background:rgba(0,0,0,.72);padding:2px 5px;white-space:nowrap;pointer-events:none`;
+      labels.appendChild(d);
+    });
+    document.body.appendChild(labels);
   };
 
   const place = (actor, x, z, yaw) => { actor.pos.set(x, 0, z); actor.vel.set(0, 0, 0); if (yaw !== undefined) actor.yaw = yaw; };
@@ -80,10 +138,10 @@ export function setupDebug(game, { deploy, params, input, tick, music, pipeline,
       }
       game.queue.splice(0, 5);
     } else if (shot === 'core') {
-      game.skipToWave(6);
-      place(p, 0.8, 17.5);
+      game.skipToWave(WAVE_COUNT + 1);
+      place(p, CORE.x + 0.8, CORE.z + 17.5);
       p.yaw = 0.045; p.pitch = 0.17;
-      game.teammates.forEach((t, i) => place(t, [-3.4, 3.8, 4.5][i], [13.6, 10.5, 16.5][i], Math.PI));
+      game.teammates.forEach((t, i) => place(t, CORE.x + [-3.4, 3.8, 4.5][i], CORE.z + [13.6, 10.5, 16.5][i], Math.PI));
       // already well into the fight: shield gone and the glyph storm in full flow
       game.core.shieldPower = 0;
       game.decrypt = 58;
@@ -151,7 +209,8 @@ export function setupDebug(game, { deploy, params, input, tick, music, pipeline,
       if (shot === 'title') return;
       if (params.get('autostart') === '1' || shot) {
         deploy(false);
-        if (shot) stage(shot);
+        if (shot === 'overview') overview(true);
+        else if (shot) stage(shot);
       }
     },
   };

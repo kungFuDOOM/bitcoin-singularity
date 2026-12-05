@@ -18,6 +18,7 @@ export class Builder {
     _c.set(tint);
     for (let i = 0; i < n; i++) _c.toArray(col, i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.userData = { big: bigEnough(geo, sx, sy, sz, mat.userData.noShadow ? 0.8 : 1.5) };
     if (!this.parts.has(mat)) this.parts.set(mat, []);
     this.parts.get(mat).push(g);
     return this;
@@ -29,16 +30,34 @@ export class Builder {
     return this.add(mat, worldBox(w, h, d, uv, x + z, y), x, y, z, rx, ry, rz, 1, 1, 1, tint);
   }
 
-  build(parent = new THREE.Group(), { cast = true, receive = true } = {}) {
+  /**
+   * With `lod`, the big parts go first in each mesh and `userData.farCount` counts their
+   * vertices, so a distant mesh can be drawn without its small stuff at no extra draw call.
+   */
+  build(parent = new THREE.Group(), { cast = true, receive = true, lod = false } = {}) {
     for (const [mat, list] of this.parts) {
+      if (lod) list.sort((a, b) => !!b.userData.big - !!a.userData.big);
       const mesh = new THREE.Mesh(mergeGeometries(list, false), mat);
-      mesh.castShadow = cast && !mat.userData.noShadow;
+      if (lod) mesh.userData.farCount = list.reduce((n, g) => n + (g.userData.big ? g.attributes.position.count : 0), 0);
+      // nothing lying flat on the ground has a shadow worth drawing
+      mesh.geometry.computeBoundingBox();
+      mesh.castShadow = cast && !mat.userData.noShadow && mesh.geometry.boundingBox.max.y > 0.2;
       mesh.receiveShadow = receive;
       parent.add(mesh);
     }
     this.parts.clear();
     return parent;
   }
+}
+
+const _size = new THREE.Vector3();
+
+/** Whether a part still shows from far off: long enough, and not just a wire or a rib. */
+function bigEnough(geo, sx, sy, sz, length) {
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const s = geo.boundingBox.getSize(_size);
+  const [a, b] = [s.x * Math.abs(sx), s.y * Math.abs(sy), s.z * Math.abs(sz)].sort((p, q) => q - p);
+  return a >= length && b >= (length < 1 ? 0.05 : 0.2);
 }
 
 export function worldBox(w, h, d, uvScale = 0.25, ou = 0, ov = 0) {

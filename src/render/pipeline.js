@@ -161,7 +161,8 @@ export class Pipeline {
 
   render(time, showView) {
     this.renderer.info.reset();
-    if (this.post) {
+    if (this.override) this.renderer.render(this.scene, this.override); // the debug overview camera
+    else if (this.post) {
       this.viewPass.enabled = showView;
       this.grade.uniforms.time.value = time % 10;
       this.composer.render();

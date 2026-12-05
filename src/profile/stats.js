@@ -6,11 +6,12 @@
 // the page. It is counted once, when it ends. It is CO-OP if another human was in it at any
 // point, otherwise SOLO.
 // Kills are this player's own (never the AI squad's, never other humans').
-// Waves cleared are the numbered waves (1-5) completed while this player was in the game.
-// The core fight is not a wave in the game's model (clearing wave 5 starts it), so a won
-// mission is 5 waves; "best wave" shows CORE for a game that reached the core.
+// Waves cleared are the numbered waves (1-10) completed while this player was in the game.
+// The core fight is not a wave in the game's model (clearing wave 10 starts it), so a won
+// mission is 10 waves; "best wave" shows CORE for a game that reached the core.
 import { loadBackend } from './config.js';
 import { getWallet } from './wallet.js';
+import { WAVE_COUNT } from '../game/waves.js';
 
 const KEY = 'bvs.profile.stats';
 const OUTBOX = 'bvs.profile.outbox';
@@ -27,7 +28,10 @@ const write = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); 
 /** { solo, coop } for one owner: a wallet address, or null for the guest. */
 export function statsFor(address) {
   const rec = read(KEY, {})[address || 'guest'];
-  return Object.fromEntries(MODES.map((m) => [m, Object.fromEntries(Object.entries(blank()).map(([k]) => [k, count(rec?.[m]?.[k])]))]));
+  const out = Object.fromEntries(MODES.map((m) => [m, Object.fromEntries(Object.entries(blank()).map(([k]) => [k, count(rec?.[m]?.[k])]))]));
+  // records from the five-wave game kept "reached the core" as a best wave of 6
+  if (rec && rec.waveCount !== WAVE_COUNT) for (const m of MODES) if (out[m].best > 5) out[m].best = WAVE_COUNT + 1;
+  return out;
 }
 
 function record(address, mode, game) {
@@ -35,7 +39,7 @@ function record(address, mode, game) {
   const mine = statsFor(address);
   const s = mine[mode];
   s.games++; s.kills += game.kills; s.waves += game.waves; s.best = Math.max(s.best, game.wave);
-  all[address || 'guest'] = mine;
+  all[address || 'guest'] = { ...mine, waveCount: WAVE_COUNT };
   write(KEY, all);
 }
 

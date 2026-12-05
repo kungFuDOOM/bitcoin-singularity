@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { BUILDINGS } from '../world/world.js';
 import { clamp } from '../core/utils.js';
 import { OVERCHARGE } from '../entities/quantum.js';
+import { BOUNDS, CANAL, CANAL_WATER } from '../world/layout.js';
+import { WAVE_COUNT } from '../game/waves.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -147,7 +149,7 @@ export class HUD {
     $('reload-prompt').style.setProperty('--p', p.reloadProgress.toFixed(3));
     this.set('kills', String(game.kills));
     this.set('score', game.score.toLocaleString('en-US'));
-    this.set('wave', game.wave > 5 ? 'FINAL ASSAULT' : game.wave === 0 ? 'STAND BY' : `WAVE ${game.wave} / 5`);
+    this.set('wave', game.wave > WAVE_COUNT ? 'FINAL ASSAULT' : game.wave === 0 ? 'STAND BY' : `WAVE ${game.wave} / ${WAVE_COUNT}`);
 
     const core = game.core;
     this.set('corebar', game.phase === 'core' ? 'block' : 'none', 'display');
@@ -257,7 +259,7 @@ export class HUD {
       g.beginPath(); g.moveTo(px - 9, 33); g.lineTo(px + 9, 33); g.lineTo(px, 49); g.fill();
     }
     if (game.core.alive) {
-      const px = clamp(x((Math.atan2(-p.pos.x, p.pos.z) * 180) / Math.PI), 12, W - 12);
+      const px = clamp(x((Math.atan2(game.core.pos.x - p.pos.x, p.pos.z - game.core.pos.z) * 180) / Math.PI), 12, W - 12);
       g.fillStyle = game.core.shielded ? '#4a8dff' : '#ff2a1a';
       g.beginPath(); g.moveTo(px, 34); g.lineTo(px + 8, 42); g.lineTo(px, 50); g.lineTo(px - 8, 42); g.fill();
     }
@@ -289,17 +291,20 @@ export class HUD {
     g.translate(S / 2, S / 2); g.rotate(p.yaw); g.scale(scale, scale); g.translate(-p.pos.x, -p.pos.z);
     g.fillStyle = 'rgba(160,140,120,.42)';
     for (const [x, z, w, d] of BUILDINGS) g.fillRect(x - w / 2, z - d / 2, w, d);
-    g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; g.strokeRect(-49, -49, 98, 98);
+    g.fillStyle = 'rgba(50,120,150,.5)';
+    for (const [a, c] of CANAL_WATER) g.fillRect(a, CANAL.minZ, c - a, CANAL.maxZ - CANAL.minZ);
+    g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; g.strokeRect(BOUNDS.minX, BOUNDS.minZ, BOUNDS.maxX - BOUNDS.minX, BOUNDS.maxZ - BOUNDS.minZ);
     const dot = (x, z, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, z, r, 0, Math.PI * 2); g.fill(); };
-    dot(0, 0, 3.4, game.core.shielded ? '#4a8dff' : '#ff2a1a');
-    dot(0, 0, 1.8, game.core.alive ? '#ff2a1a' : '#444');
+    const { x: cx, z: cz } = game.core.pos;
+    dot(cx, cz, 3.4, game.core.shielded ? '#4a8dff' : '#ff2a1a');
+    dot(cx, cz, 1.8, game.core.alive ? '#ff2a1a' : '#444');
     // machines show when firing or in view; the last stragglers are always marked so nobody has to hunt
     const sweep = game.phase === 'wave' && !game.queue.length && game.enemies.length <= 2;
     for (const e of game.enemies) {
       const a = sweep ? 1 : clamp(e.pingT / 0.6, 0, 1);
       if (a <= 0) continue;
       g.globalAlpha = a;
-      dot(e.pos.x, e.pos.z, e.kind === 'sentinel' ? 2.4 : 1.6, '#ff3526');
+      dot(e.pos.x, e.pos.z, e.kind === 'elite' ? 3 : e.kind === 'sentinel' ? 2.4 : 1.6, '#ff3526');
     }
     g.globalAlpha = 1;
     for (const t of game.teammates) dot(t.pos.x, t.pos.z, 1.4, t.alive ? (t.def.name === 'SATOSHI' ? '#ffc43a' : '#4aa8ff') : '#777');

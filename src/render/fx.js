@@ -5,6 +5,7 @@ import { FOG_COLOR } from '../world/sky.js';
 import { glyphAtlas, GLYPH_CELLS, CYAN, VIOLET } from './quantumTextures.js';
 
 const TRACERS = 160;
+const FIRE_RANGE = 95;
 const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
 const _gone = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -157,6 +158,7 @@ export class FX {
     this.lights = Array.from({ length: 3 }, () => { const l = new THREE.PointLight(0xffffff, 0, 16, 1.8); scene.add(l); return { l, life: 0, max: 1, power: 0 }; });
     this.emitT = 0;
     this.ambientT = 0;
+    this.eye = { z: 40 }; // fires far up or down the map from here are not fed
     for (let i = 1; i <= 160; i++) this.fireStep(0.07, i * 0.07);
   }
 
@@ -329,6 +331,7 @@ export class FX {
     // while pre-warming, short-lived flames start as old as their step, or they would all pile up at once
     const old = preAge ? (160 - Math.round(preAge / 0.07)) * 0.065 : 0;
     for (const [x, y, z, s] of this.fires) {
+      if (Math.abs(z - this.eye.z) > FIRE_RANGE) continue;
       // outer tongues in deep orange, a smaller hotter heart, and a faint glow round both
       for (let i = 0; i < 2; i++) {
         this.flame.emit({
@@ -365,6 +368,7 @@ export class FX {
   }
 
   update(dt, center) {
+    this.eye = center;
     this.fireStep(dt);
     this.ambient(dt, center);
     this.smoke.update(dt);

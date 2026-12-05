@@ -141,6 +141,8 @@ export function createCoin(M, { accent = 0xf7931a, laserEyes = false } = {}) {
     return leg;
   });
 
+  trimShadows(root, [M.strap, M.gunMetal]); // both lie within the helmet's and the rifle body's shadows
+
   if (laserEyes) {
     const glow = new THREE.SpriteMaterial({ map: M.glowTex, color: new THREE.Color(5, 0.35, 0.2), blending: THREE.AdditiveBlending, depthWrite: false });
     for (const s of [-1, 1]) {
@@ -150,6 +152,16 @@ export function createCoin(M, { accent = 0xf7931a, laserEyes = false } = {}) {
     }
   }
   return { root, body, legs, muzzle };
+}
+
+/** Small trim casts no shadow worth its own draw call: the big shapes carry the silhouette. */
+function trimShadows(root, covered) {
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.geometry.computeBoundingSphere();
+    const tris = o.geometry.attributes.position.count / 3, r = o.geometry.boundingSphere.radius;
+    if (covered.includes(o.material) || tris < 250 || (r < 0.2 && tris < 700)) o.castShadow = false;
+  });
 }
 
 export function animateCoin(model, phase, amount, time) {

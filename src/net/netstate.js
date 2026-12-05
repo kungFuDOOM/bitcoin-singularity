@@ -6,6 +6,7 @@
 import { TYPES } from '../entities/enemy.js';
 import { SQUAD } from '../entities/teammate.js';
 import { cleanName } from './profileName.js';
+import { WAVE_COUNT } from '../game/waves.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -82,7 +83,8 @@ const num = (v, lo, hi, d = 0) => { v = Number(v); return Number.isFinite(v) ? M
 const int = (v, lo, hi, d = 0) => Math.round(num(v, lo, hi, d));
 const str = (v, max) => (typeof v === 'string' ? v.replace(/[<>&]/g, '').slice(0, max) : '');
 const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
-const pos = (v) => num(v, -300, 300);
+// comfortably beyond the map (see world/layout.js), plus the reach of a shot fired along it
+const pos = (v) => num(v, -600, 600);
 const point = (a) => (Array.isArray(a) ? [pos(a[0]), pos(a[1]), pos(a[2])] : null);
 const own = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 
@@ -92,7 +94,7 @@ export function cleanSnapshot(s) {
   if (!Array.isArray(s.H) || !Array.isArray(s.T) || s.T.length !== SQUAD.length || !s.T.every(Array.isArray) || !Array.isArray(s.me)) return null;
   const h = s.H, me = s.me, co = list(s.co, 2);
   return {
-    st: s.st, m: int(s.m, 0, 1e9), tm: num(s.tm, 0, 1e7), w: int(s.w, 0, 6), ph: s.ph, tr: num(s.tr, 0, 1e5), q: int(s.q, 0, 100),
+    st: s.st, m: int(s.m, 0, 1e9), tm: num(s.tm, 0, 1e7), w: int(s.w, 0, WAVE_COUNT + 1), ph: s.ph, tr: num(s.tr, 0, 1e5), q: int(s.q, 0, 100),
     k: int(s.k, 0, 1e7), sc: int(s.sc, 0, 1e9), hd: int(s.hd, 0, 1e7), dc: num(s.dc, 0, 100), co: [num(co[0], 0, 1e6), co[1] ? 1 : 0], re: !!s.re, ob: str(s.ob, 120),
     H: { name: cleanName(h[0], 'HOST'), x: pos(h[1]), y: pos(h[2]), z: pos(h[3]), yaw: num(h[4], -1e4, 1e4), hp: num(h[5], 0, 100), flags: int(h[6], 0, 7), downT: num(h[7], 0, 60) },
     T: s.T.map((r, i) => {
@@ -102,7 +104,7 @@ export function cleanSnapshot(s) {
     me: {
       seq: int(me[0], 0, 1e9), age: num(me[1], 0, 2), x: pos(me[2]), y: pos(me[3]), z: pos(me[4]), hp: num(me[5], 0, 100), ammo: int(me[6], 0, 30),
       reserve: int(me[7], 0, 270), reloading: !!me[8], overT: num(me[9], 0, 10), downT: num(me[10], 0, 60), respawns: int(me[11], 0, 1e9),
-      kills: int(me[12], 0, 1e5), waves: int(me[13], 0, 5),
+      kills: int(me[12], 0, 1e5), waves: int(me[13], 0, WAVE_COUNT),
     },
     E: list(s.E, 40).filter((r) => Array.isArray(r) && own(TYPES, r[1])).map((r) => ({
       id: int(r[0], 1, 1e9), type: r[1], x: pos(r[2]), y: pos(r[3]), z: pos(r[4]), yaw: num(r[5], -1e4, 1e4), hp: num(r[6], 0, 5000), maxHp: num(r[7], 1, 5000), spawnT: num(r[8], 0, 0.8),
@@ -126,7 +128,7 @@ const EVENTS = {
   kill: [24, (e) => [int(e[1], -1, 3), SQUAD.some((d) => d.name === e[2]) ? e[2] : cleanName(e[2]), str(e[3], 20), !!e[4]]],
   banner: [3, (e) => [str(e[1], 60), str(e[2], 90)]],
   toast: [6, (e) => [str(e[1], 20), str(e[2], 100), !!e[3]]],
-  wave: [1, (e) => [int(e[1], 1, 5)]],
+  wave: [1, (e) => [int(e[1], 1, WAVE_COUNT)]],
   stage: [3, (e) => (['break', 'core', 'victory', 'cracked', 'defeat'].includes(e[1]) ? [e[1]] : null)],
   // for the receiving guest only
   dmg: [20, (e) => [point(e[1]), int(e[2], 0, 999), !!e[3]]],

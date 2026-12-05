@@ -12,6 +12,7 @@ import { animateQubit } from '../entities/quantum.js';
 import { CYAN } from '../render/quantumTextures.js';
 import { angleDamp, damp, rand } from '../core/utils.js';
 import { poseHuman } from './remotePlayer.js';
+import { musicLevel } from '../game/waves.js';
 
 const DELAY = 0.1;      // how far behind the newest snapshot others are drawn (s)
 const SNAP = 2.5;       // errors in our own position larger than this jump straight there (m)
@@ -82,7 +83,7 @@ export class Mirror {
     this.phase = null;
     this.endShown = false;
     g.music.setIntensity(1, { calm: true });
-    if (s.ph === 'wave') g.music.waveStart(s.w);
+    if (s.ph === 'wave') g.music.waveStart(musicLevel(s.w));
     else if (s.ph === 'core') g.music.core();
   }
 
@@ -183,7 +184,7 @@ export class Mirror {
       g.fx.explosion(at, rand(0.8, 1.8));
       g.audio.play('explosion', at, 0.8);
     }
-    if (g.phase === 'intermission' && playing) g.music.countdown(g.wave + 1, g.timer);
+    if (g.phase === 'intermission' && playing) g.music.countdown(musicLevel(g.wave + 1), g.timer);
     g.marker.update(g.phase === 'intermission' && g.wave > 0 ? g.area : null, p, g.time);
     g.corpses = g.corpses.filter((c) => c.update(g, dt));
     g.ghosts = g.ghosts.filter((a) => a.update(dt, g.time));
@@ -400,7 +401,7 @@ export class Mirror {
       }
       case 'banner': g.hud.banner(a[0], a[1]); return;
       case 'toast': g.hud.toast(a[0], a[1], a[2]); return;
-      case 'wave': g.music.waveStart(a[0]); g.audio.play('wave'); return;
+      case 'wave': g.music.waveStart(musicLevel(a[0])); g.audio.play('wave'); return;
       case 'stage': {
         const stage = a[0];
         if (stage === 'break') g.music.intermission();

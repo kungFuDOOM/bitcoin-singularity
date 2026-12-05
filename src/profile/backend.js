@@ -6,6 +6,7 @@ import { isAddress } from './base58.js';
 import { authError } from './phantomLink.js';
 import { getWallet } from './wallet.js';
 import { outbox } from './stats.js';
+import { drain } from './drain.js';
 
 const client = (auth) => createClient(import.meta.env.VITE_BVS_SUPABASE_URL, import.meta.env.VITE_BVS_SUPABASE_ANON_KEY, { auth });
 const sb = client({ storageKey: 'bvs.auth', persistSession: true, autoRefreshToken: true, detectSessionInUrl: false });
@@ -95,19 +96,6 @@ export function flushGames() {
     const { data: { session } } = await sb.auth.getSession();
     const address = getWallet()?.address;
     if (!session || !address || addressOf(session.user) !== address) return;
-    for (;;) {
-      const list = outbox.all();
-      const i = list.findIndex((g) => g.address === address);
-      if (i < 0) return;
-      const [g] = list.splice(i, 1);
-      outbox.save(list);
-      try {
-        await rpc('bvs_record_game', { p_mode: g.mode, p_kills: g.kills, p_waves: g.waves });
-      } catch (e) {
-        if (/stats:invalid/.test(e.message)) continue; // the server will never take it
-        outbox.save([g, ...outbox.all()]);
-        return;
-      }
-    }
+    await drain(outbox, address, (g) => rpc('bvs_record_game', { p_mode: g.mode, p_kills: g.kills, p_waves: g.waves }));
   })().finally(() => { flushing = null; }));
 }

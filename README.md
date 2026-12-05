@@ -1,8 +1,8 @@
 # BITCOIN vs THE SINGULARITY
 
 Browser FPS (Three.js + Vite), solo or four-player online co-op. You are a Bitcoin coin mascot. With your squad
-(SATOSHI, HODL and LASER EYES) you hold a ruined city against five waves of Singularity
-machines, then destroy the Singularity Core in the central plaza. The Singularity is running
+(SATOSHI, HODL and LASER EYES) you push north through a ruined city against ten waves of
+Singularity machines, then destroy the Singularity Core at the far end. The Singularity is running
 quantum: the core is a giant quantum computer trying to crack Bitcoin. Stop it.
 (Pure game fiction; nothing here is a claim about real quantum computers.)
 
@@ -102,8 +102,12 @@ node tools/test_username.mjs   # name rules, word lists, sign-in crypto
 
 ## How to play
 
-- Survive waves 1–5. Sentinels (heavy robots) appear from wave 3.
-- The core's shield drops after wave 5. Shoot the core until it dies.
+- Survive waves 1–10, each in a district further along the route: Genesis Row, Ledger West,
+  East Block, North Node, Hash Alley, Mempool Yards, Halving Bridge, Cold Storage, Orphan Blocks
+  and Core Gate. There are 18 seconds between waves to move up.
+- Sentinels (heavy robots) appear from wave 3. A Warden (an oversized gold Sentinel) leads waves
+  5 and 9.
+- The core's shield drops after wave 10. Shoot the core until it dies.
 - Headshots do over double damage.
 - Health regenerates after a few seconds without being hit. Clearing a wave restores health
   and tops up reserve ammo. Robots sometimes drop orange ammo boxes.
@@ -124,11 +128,11 @@ on the first click, key, tap or controller button (browsers require one).
 | When | What plays |
 | --- | --- |
 | Title | 80 BPM: drone, low strings, a distant drum heartbeat, a hint of choir |
-| Wave 1 | 96 BPM: taiko on the beat, low string ostinato in 8ths, sub pulse |
-| Wave 2 | 96 BPM: 16th ostinato, tom fills, shaker, low brass stabs |
-| Wave 3 | 100 BPM: horn theme, choir, snare on 2 and 4, quantum blips |
-| Wave 4 | 104 BPM: high strings and runs, brass harmony, anvil, bigger drums and choir |
-| Wave 5 | 108 BPM: double-time ostinato, rising tension sweeps |
+| Waves 1–2 | 96 BPM: taiko on the beat, low string ostinato in 8ths, sub pulse |
+| Waves 3–4 | 96 BPM: 16th ostinato, tom fills, shaker, low brass stabs |
+| Waves 5–6 | 100 BPM: horn theme, choir, snare on 2 and 4, quantum blips |
+| Waves 7–8 | 104 BPM: high strings and runs, brass harmony, anvil, bigger drums and choir |
+| Waves 9–10 | 108 BPM: double-time ostinato, rising tension sweeps |
 | Core | 120 BPM: full climax, theme in octaves with choir, 16-bar loop lifting to F major |
 | Victory | D major fanfare, timpani roll and cymbal swell |
 | Death / Bitcoin cracked | Sinking drone, sub boom, string cluster; cracked adds corrupted data |
@@ -149,6 +153,9 @@ python3 tools/analyse_music.py   # loudness, peaks, spectrum, clicks, spectrogra
 npm run build && python3 tools/test_music.py   # behaviour checks in headless Chrome
 ```
 
+`npm run build && node tools/perf_views.mjs` prints renderer counters at four points on the route
+(Node 22+ and Chrome, no packages).
+
 The tools need Python with playwright and numpy, plus ffmpeg and Chrome.
 
 ## Debug hooks
@@ -166,9 +173,11 @@ The tools need Python with playwright and numpy, plus ffmpeg and Chrome.
 | `?shot=quantum` | Phase Drone mid-jump, Overcharge pickup and active Overcharge (god mode) |
 | `?shot=squad` | Teammates posed facing the camera |
 | `?shot=robot` | Grunt and Sentinel close-up |
+| `?shot=overview` | Labelled top-down view of the whole map |
 
 `window.__game` exposes `state`, `phase`, `player`, `teammates`, `enemies`, `core`, `wave`
-(6 = core phase), `kills`, `score`, `snapshot()`, `skipToWave(n)`, `setView(yawDeg, pitchDeg)`
+(11 = core phase), `kills`, `score`, `snapshot()`, `skipToWave(n)` (1–10, or 11 for the core),
+`districts`, `teleport(wave or name)`, `overview(bool)`, `perf()`, `setView(yawDeg, pitchDeg)`
 `godMode(bool)`, `corpses`, `input` (`state`, `move`, `look`, `fire`, `scheme`, `lastDevice`,
 `gamepad`), `music` (`level`, `muted`, `paused`, `sting`, `ctx.state`, gains), `overcharge(on)`, `decryption`, `setDecryption(pct)`, `pickups`, `ghosts`
 `net` (`role`, `code`, `peers`, `lastSnapshotAge`)
