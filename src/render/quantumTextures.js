@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { toTexture } from './textures.js';
+import { toTexture, filterTexture } from './textures.js';
 
 export const CYAN = [0.35, 2.4, 3.2];
 export const VIOLET = [1.9, 0.55, 3.4];
@@ -53,9 +53,8 @@ export function phaseFaceTextures(face, glow) {
     g.putImageData(data, 0, 0);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
     t.flipY = source.flipY;
-    return t;
+    return filterTexture(t);
   };
   return { map: recolour(face, false), glow: recolour(glow, true) };
 }

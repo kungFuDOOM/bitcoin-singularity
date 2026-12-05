@@ -26,12 +26,17 @@ export function flankOfAim(player, point, slotSide) {
 
 /** The same, against every human's line of fire. */
 function flankOfAny(game, point, slotSide) {
-  for (const h of game.humans()) {
-    const spot = (h.alive || h === game.player) && flankOfAim(h, point, slotSide);
+  const own = flankOfAim(game.player, point, slotSide);
+  if (own) return own;
+  for (const h of game.teammates) {
+    const spot = h.kind === 'player' && h !== game.player && h.alive && flankOfAim(h, point, slotSide);
     if (spot) return spot;
   }
   return null;
 }
+
+// scratch vectors for per-frame paths; nothing may keep a reference to one
+const _eye = new THREE.Vector3(), _at = new THREE.Vector3(), _goal = new THREE.Vector3();
 
 export class Teammate extends Actor {
   constructor(scene, M, def) {
@@ -78,13 +83,13 @@ export class Teammate extends Actor {
   }
 
   findTarget(game) {
-    const eye = this.center();
+    const eye = this.center(_eye);
     eye.y += 0.2;
     let best = null, bd = 44;
     for (const e of game.enemies) {
       if (!e.alive) continue;
       const d = this.pos.distanceTo(e.pos) * (e === this.target ? 0.7 : 1);
-      if (d < bd && game.world.collision.visible(eye, e.center())) { best = e; bd = d; }
+      if (d < bd && game.world.collision.visible(eye, e.center(_at))) { best = e; bd = d; }
     }
     const core = game.core;
     if (core.vulnerable && (!best || bd > 18) && this.pos.distanceTo(core.pos) < 40 && game.world.collision.visible(eye, core.aimPoint)) best = core;
@@ -123,7 +128,7 @@ export class Teammate extends Actor {
     // follow a formation slot around the player
     const p = game.leader, [sx, sz] = this.def.slot;
     const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
-    const goal = new THREE.Vector3(p.pos.x + cy * sx - sy * sz, 0, p.pos.z - sy * sx - cy * sz);
+    const goal = _goal.set(p.pos.x + cy * sx - sy * sz, 0, p.pos.z - sy * sx - cy * sz);
     if (!game.nav.isFree(goal.x, goal.z)) goal.set(p.pos.x + cy * sx * 0.5, 0, p.pos.z - sy * sx * 0.5);
     const away = Math.hypot(goal.x - this.pos.x, goal.z - this.pos.z);
     const moving = away > (this.target ? 4 : 1.1);
@@ -143,7 +148,9 @@ export class Teammate extends Actor {
       this.strafeGoal = null;
     }
     this.navigate(game, moving ? goal : aside || this.strafeGoal, moving ? speed : aside ? 4.5 : 1.6, dt, 0.6);
-    this.separate([game.player, ...game.teammates, ...game.enemies], dt);
+    this.separateFrom(game.player, dt);
+    this.separate(game.teammates, dt);
+    this.separate(game.enemies, dt);
     this.stuckT = away > 14 ? this.stuckT + dt : 0;
     if (away > 38 || this.stuckT > 7) this.revive(game, true);
 

@@ -50,6 +50,12 @@ export class Builder {
   }
 }
 
+/** For scenery that never moves: its matrices are worked out once instead of every frame. */
+export function freeze(root) {
+  root.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
+  root.updateMatrixWorld(true);
+}
+
 const _size = new THREE.Vector3();
 
 /** Whether a part still shows from far off: long enough, and not just a wire or a rib. */

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rand, TAU } from '../core/utils.js';
+import { rand, TAU, retain } from '../core/utils.js';
 import { radialTexture, smokeTexture, bulletHoleTexture, flameTexture } from './textures.js';
 import { FOG_COLOR } from '../world/sky.js';
 import { glyphAtlas, GLYPH_CELLS, CYAN, VIOLET } from './quantumTextures.js';
@@ -34,11 +34,19 @@ function createTracerMesh() {
   return mesh;
 }
 
+/** Marks the first `count` instances of an attribute for upload. */
+function upload(attribute, count) {
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, count * attribute.itemSize);
+  attribute.needsUpdate = true;
+}
+
 /** Pooled camera-facing particles drawn in a single instanced call. */
 class Particles {
   constructor(max, texture, additive, cells = 1) {
     this.max = max;
     this.list = [];
+    this.spare = []; // dead particles, reused
     const g = new THREE.InstancedBufferGeometry();
     const q = new THREE.PlaneGeometry(1, 1);
     g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv);
@@ -80,11 +88,15 @@ class Particles {
   }
 
   emit(p) {
-    if (this.list.length >= this.max) this.list.shift();
-    this.list.push({
-      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, age: 0, s0: 1, s1: 1, a: 1, fadeIn: 0.05,
-      r: 1, g: 1, b: 1, rot: rand(TAU), spin: 0, grav: 0, drag: 0, cell: 0, ...p,
-    });
+    const q = (this.list.length >= this.max ? this.list.shift() : this.spare.pop()) || {};
+    const rot = rand(TAU); // drawn even when `p` brings its own
+    q.x = p.x ?? 0; q.y = p.y ?? 0; q.z = p.z ?? 0;
+    q.vx = p.vx ?? 0; q.vy = p.vy ?? 0; q.vz = p.vz ?? 0;
+    q.life = p.life ?? 1; q.age = p.age ?? 0;
+    q.s0 = p.s0 ?? 1; q.s1 = p.s1 ?? 1; q.a = p.a ?? 1; q.fadeIn = p.fadeIn ?? 0.05;
+    q.r = p.r ?? 1; q.g = p.g ?? 1; q.b = p.b ?? 1;
+    q.rot = p.rot ?? rot; q.spin = p.spin ?? 0; q.grav = p.grav ?? 0; q.drag = p.drag ?? 0; q.cell = p.cell ?? 0;
+    this.list.push(q);
   }
 
   update(dt) {
@@ -93,7 +105,7 @@ class Particles {
     for (let i = 0; i < L.length; i++) {
       const p = L[i];
       p.age += dt;
-      if (p.age >= p.life) continue;
+      if (p.age >= p.life) { this.spare.push(p); continue; }
       p.vy -= p.grav * dt;
       const k = Math.exp(-p.drag * dt);
       p.vx *= k; p.vy *= k; p.vz *= k;
@@ -109,7 +121,8 @@ class Particles {
     }
     L.length = n;
     this.mesh.geometry.instanceCount = n;
-    for (const a of [this.aPos, this.aCol, this.aDat]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+    if (!n) return; // nothing to upload, and an empty range would upload the lot
+    upload(this.aPos, n); upload(this.aCol, n); upload(this.aDat, n);
   }
 }
 
@@ -263,8 +276,12 @@ export class FX {
 
   /** One floating hex/key glyph, cyan or violet unless coloured. */
   glyph(p) {
-    const [r, g, b] = p.color || (Math.random() < 0.55 ? CYAN : VIOLET);
-    this.code.emit({ cell: (Math.random() * GLYPH_CELLS * GLYPH_CELLS) | 0, rot: 0, life: 0.7, s0: 0.2, s1: 0.16, fadeIn: 0.08, r, g, b, ...p });
+    const tint = p.color || (Math.random() < 0.55 ? CYAN : VIOLET);
+    const cell = (Math.random() * GLYPH_CELLS * GLYPH_CELLS) | 0; // drawn even when `p` brings its own
+    // the defaults are filled into `p` itself, which `emit` only reads
+    p.cell ??= cell; p.rot ??= 0; p.life ??= 0.7; p.s0 ??= 0.2; p.s1 ??= 0.16; p.fadeIn ??= 0.08;
+    p.r ??= tint[0]; p.g ??= tint[1]; p.b ??= tint[2];
+    this.code.emit(p);
   }
 
   /** The glitchy burst of something phasing in or out. */
@@ -392,7 +409,7 @@ export class FX {
       if (c.m.position.y < 0.03) { c.m.position.y = 0.03; c.v.y = Math.abs(c.v.y) * 0.35; c.v.x *= 0.6; c.v.z *= 0.6; c.w.multiplyScalar(0.5); }
       if (c.life <= 0) c.m.visible = false;
     }
-    this.debris = this.debris.filter((d) => {
+    retain(this.debris, (d) => {
       d.life -= dt;
       d.v.y -= 11 * dt;
       d.obj.position.addScaledVector(d.v, dt);

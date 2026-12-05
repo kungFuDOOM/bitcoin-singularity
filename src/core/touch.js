@@ -167,7 +167,7 @@ export class TouchControls {
   }
 
   paint() {
-    this.root.querySelector('.aim').classList.toggle('lit', this.ads);
+    (this.aimEl ||= this.root.querySelector('.aim')).classList.toggle('lit', this.ads);
   }
 
   held(id) {

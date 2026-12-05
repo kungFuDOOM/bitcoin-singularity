@@ -169,6 +169,8 @@ function build(M, type) {
       }
     });
   }
+  // only the joint groups ever move: the merged meshes inside them stay where they were built
+  root.traverse((o) => { if (o.isMesh) o.matrixAutoUpdate = false; });
   root.userData.names = Object.keys(names);
   for (const [k, v] of Object.entries(names)) v.name = k;
   return root;

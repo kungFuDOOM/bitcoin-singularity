@@ -188,7 +188,8 @@ export class Audio {
     Object.assign(this.listener, listener);
     if (!this.ctx || this.ctx.state !== 'running') return;
     const d = Math.hypot(listener.x - corePos.x, listener.z - corePos.z);
-    this.hum.gain.value = coreAlive ? 0.3 / (1 + (d / 12) ** 2) : 0;
+    const hum = coreAlive ? 0.3 / (1 + (d / 12) ** 2) : 0;
+    if (hum !== this.humLevel) this.hum.gain.value = this.humLevel = hum;
     this.rumbleT -= dt;
     if (this.rumbleT < 0) {
       this.rumbleT = rand(4, 11);

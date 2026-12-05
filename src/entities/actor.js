@@ -62,13 +62,15 @@ export class Actor {
   }
 
   separate(others, dt) {
-    for (const o of others) {
-      if (o === this || !o.alive) continue;
-      const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, d = Math.hypot(dx, dz), min = this.radius + o.radius + 0.15;
-      if (d < min && d > 1e-4) {
-        const p = clamp((min - d) * dt * 6, 0, 0.2);
-        this.pos.x += (dx / d) * p; this.pos.z += (dz / d) * p;
-      }
+    for (const o of others) this.separateFrom(o, dt);
+  }
+
+  separateFrom(o, dt) {
+    if (o === this || !o.alive) return;
+    const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, d = Math.hypot(dx, dz), min = this.radius + o.radius + 0.15;
+    if (d < min && d > 1e-4) {
+      const p = clamp((min - d) * dt * 6, 0, 0.2);
+      this.pos.x += (dx / d) * p; this.pos.z += (dz / d) * p;
     }
   }
 }
