@@ -144,10 +144,18 @@ h1 .sing { font-size: min(5vw, 7.2vh); letter-spacing: .16em; background: linear
 #title .cta { animation: pulse 1.8s ease-in-out infinite; }
 @keyframes pulse { 50% { transform: scale(1.045); filter: brightness(1.18); } }
 /* quiet legal links under the title controls; selectable and clickable despite the global lock */
-.legal { display: flex; align-items: center; margin: -1.2vh 0 calc(env(safe-area-inset-bottom) - 2vh); font-size: 13px; letter-spacing: .14em; color: rgba(242, 236, 226, .55); text-shadow: 0 1px 3px #000; cursor: default; }
+.legal { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; margin: -1.2vh 0 calc(env(safe-area-inset-bottom) - 2vh); max-width: 100%; font-size: 13px; letter-spacing: .14em; color: rgba(242, 236, 226, .55); text-shadow: 0 1px 3px #000; cursor: default; }
 .legal, .legal * { user-select: text; -webkit-user-select: text; }
 .legal a { padding: 9px 12px; color: rgba(242, 236, 226, .72); text-decoration: none; cursor: pointer; touch-action: manipulation; -webkit-touch-callout: default; }
 .legal a:hover, .legal a:focus-visible { color: var(--orange); text-decoration: underline; }
+/* contract address sits with the legal links; .hidden keeps it out of the layout until COIN_CA is set */
+.legal .coin-ca:not(.hidden) { display: inline-flex; align-items: center; }
+.legal .ca-copy { font: inherit; letter-spacing: .04em; font-size: 12px; color: rgba(242, 236, 226, .72); background: none; border: 0; padding: 9px 12px; cursor: pointer; touch-action: manipulation; white-space: nowrap; }
+.legal .ca-copy:hover, .legal .ca-copy:focus-visible { color: var(--orange); text-decoration: underline; }
+/* pokejam-style chip: abbreviated on screen, full address only on copy */
+.legal .ca-full { display: none; }
+.legal .ca-short { display: inline; }
+.legal .earn { letter-spacing: .08em; font-size: 12px; padding: 9px 8px; white-space: nowrap; }
 .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; max-width: 760px; font-size: 14px; letter-spacing: .06em; text-shadow: 0 1px 3px #000; }
 kbd { font: inherit; font-weight: 800; font-size: 12px; padding: 2px 7px; margin-right: 5px; border: 1px solid rgba(255, 255, 255, .38); background: rgba(0, 0, 0, .5); border-radius: 3px; }
 #pause { background: rgba(10, 7, 6, .72); backdrop-filter: blur(5px); }
@@ -257,7 +265,9 @@ body.touching #reload-prompt { font-size: 13px; top: calc(50% + 46px); }
   .tag-line { font-size: 12px; margin-top: 4px; padding-top: 2px; padding-bottom: 2px; }
   .tag-sub { font-size: 12px; margin-top: 2px; }
   .bottom { gap: 8px; }
-  .legal { margin: -6px 0 calc(env(safe-area-inset-bottom) - 8px); font-size: 12px; }
+  .legal { margin: 0 0 calc(env(safe-area-inset-bottom) + 2px); font-size: 12px; }
+  .legal .earn { flex-basis: 100%; padding: 0 8px 2px; font-size: 11px; letter-spacing: .06em; text-align: center; }
+  .legal .earn span { display: none; }
   .cta { font-size: 18px; padding: 10px 32px; }
   .controls { font-size: 12px; gap: 5px 12px; max-width: 720px; }
   #pause h2, #end h2 { font-size: 32px; }

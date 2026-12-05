@@ -73,7 +73,8 @@
         <button class="ghost" id="profile-btn">PROFILE <kbd>P</kbd></button>
       </div>
       <div class="controls" data-list="title"></div>
-      <nav class="legal" aria-label="Legal"><a href="./privacy.html">Privacy</a><span aria-hidden="true">·</span><a href="./terms.html">Terms</a></nav>
+      <!-- Community-coin CA. Paste the address into COIN_CA in src/ui/coinCa.js. Hidden while that is empty. -->
+      <nav class="legal" aria-label="Legal"><a href="./privacy.html">Privacy</a><span aria-hidden="true">·</span><a href="./terms.html">Terms</a><span class="coin-ca hidden" id="coin-ca" hidden><span aria-hidden="true">·</span><button type="button" class="ca-copy" id="coin-ca-copy"><span class="ca-full"></span><span class="ca-short"></span></button></span><span class="earn"><span aria-hidden="true">·</span> Play to earn coming soon</span></nav>
     </div>
   </div>
 

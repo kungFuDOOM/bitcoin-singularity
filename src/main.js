@@ -22,6 +22,7 @@ import { setupDebug } from './game/debug.js';
 import { takePhantomReturn, phantomWaiting } from './profile/phantomReturn.js';
 import { RESUME_KEY } from './profile/staleBuild.js';
 import { createStats, syncStats } from './profile/stats.js';
+import { mountCoinCa } from './ui/coinCa.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -169,6 +170,7 @@ async function boot() {
   const legal = $('title').querySelector('.legal');
   for (const type of ['click', 'contextmenu', 'selectstart']) legal.addEventListener(type, (e) => e.stopPropagation());
   legal.addEventListener('keydown', (e) => { if (e.code === 'Enter') e.stopPropagation(); });
+  mountCoinCa(legal);
   $('pause').addEventListener('click', () => play());
   $('restart').addEventListener('click', () => deploy());
   const toTitle = () => { game.reset(); music.setIntensity(0); setState('title'); };
