@@ -1,0 +1,71 @@
+/* The profile screen, in the look of the menus and the online lobby. */
+#profile { position: fixed; inset: 0; z-index: 26; display: none; align-items: center; justify-content: center; padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); background: rgba(10, 7, 6, .78); backdrop-filter: blur(5px); }
+#profile.open { display: flex; }
+#profile .box { display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(760px, 100%); max-height: 100%; overflow: auto; touch-action: pan-y; overscroll-behavior: contain; padding: 18px 24px; background: rgba(12, 8, 6, .95); border-top: 3px solid var(--orange); box-shadow: 0 10px 40px #000; }
+#profile h2 { font-size: 34px; font-weight: 900; letter-spacing: .22em; color: var(--orange); }
+#profile .cols { display: flex; flex-wrap: wrap; gap: 24px; width: 100%; align-items: flex-start; }
+#profile section { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+#profile .current { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+#profile .current b { font-size: 28px; font-weight: 900; letter-spacing: .06em; color: #ffd36a; overflow-wrap: anywhere; }
+#profile .current span { font-size: 12px; font-weight: 800; letter-spacing: .18em; opacity: .65; }
+#profile .current span.wbadge { opacity: 1; }
+.wbadge { font-style: normal; color: #bdf4ff; text-shadow: 0 0 8px #22d3ff; }
+#profile .row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+#profile input { flex: 1 1 150px; width: 0; min-width: 0; font: inherit; font-size: 20px; font-weight: 800; letter-spacing: .08em; padding: 4px 10px; color: #ffe2b0; background: rgba(0, 0, 0, .6); border: 1px solid rgba(247, 147, 26, .7); user-select: text; -webkit-user-select: text; touch-action: manipulation; }
+#profile input::placeholder { font-size: 13px; opacity: .45; }
+#profile .msg { min-height: 18px; font-size: 14px; font-weight: 700; color: #bdf4ff; }
+#profile .msg.bad, #profile .note.error { color: #ff9a78; opacity: 1; font-weight: 700; }
+#profile .wallet { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .14); }
+#profile .signed { display: flex; align-items: center; gap: 10px; }
+#profile .address { font-size: 22px; letter-spacing: .08em; user-select: text; -webkit-user-select: text; }
+#profile .note { font-size: 13px; letter-spacing: .03em; line-height: 1.3; opacity: .75; }
+#profile .note.strong { font-size: 16px; font-weight: 800; opacity: 1; color: #ffe2b0; }
+#profile .cta { font-size: 16px; letter-spacing: .2em; padding: 9px 24px; }
+#profile a.ghost, #profile a.cta { display: inline-block; text-decoration: none; }
+#profile button, #profile a { cursor: pointer; touch-action: manipulation; }
+#profile button:focus-visible, #profile a:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+#profile table { width: 100%; border-collapse: collapse; background: rgba(0, 0, 0, .45); border-top: 2px solid rgba(247, 147, 26, .7); }
+#profile th, #profile td { padding: 7px 10px; }
+#profile thead th { font-size: 14px; font-weight: 900; letter-spacing: .24em; color: var(--orange); text-align: right; }
+#profile tbody th { font-size: 11px; font-weight: 700; letter-spacing: .22em; opacity: .65; text-align: left; }
+#profile td { font-size: 26px; font-weight: 900; text-align: right; font-variant-numeric: tabular-nums; width: 28%; }
+#profile .source { font-size: 12px; letter-spacing: .04em; opacity: .6; }
+
+/* the Phantom phone sign-in sheet (phantomSheet.js), over the profile */
+#profile .ph-sheet { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); background: rgba(10, 7, 6, .9); }
+#profile .ph-panel { display: flex; flex-direction: column; align-items: center; gap: 10px; width: min(480px, 100%); max-height: 100%; overflow: auto; touch-action: pan-y; overscroll-behavior: contain; padding: 18px 24px; text-align: center; background: rgb(12, 8, 6); border-top: 3px solid var(--orange); box-shadow: 0 10px 40px #000; }
+#profile .ph-panel h3 { font-size: 22px; font-weight: 900; letter-spacing: .22em; color: var(--orange); }
+#profile .ph-body { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+#profile .ph-msg { font-size: 19px; font-weight: 800; line-height: 1.3; color: #ffe2b0; }
+#profile .ph-msg[data-tone="bad"] { color: #ff9a78; }
+#profile .ph-msg[data-tone="warn"] { color: #ffd36a; }
+#profile .ph-step { font-size: 13px; line-height: 1.3; opacity: .75; }
+#profile .ph-code { font-size: 14px; line-height: 1.5; }
+#profile .ph-code b { font-size: 24px; letter-spacing: .24em; color: #bdf4ff; text-shadow: 0 0 8px #22d3ff; vertical-align: -2px; }
+#profile .ph-diag { font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; opacity: .6; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+#profile .ph-btns { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
+#profile .ph-body .cta, #profile .ph-body .ghost { min-height: 44px; }
+#profile .ph-body a.cta { line-height: 26px; }
+/* Phantom sends phones back upright: the sheet works that way, so the turn-your-phone cover stays out of its way */
+body:has(#profile.open .ph-sheet) #rotate { display: none !important; }
+
+@media (max-height: 520px) {
+  #profile .box { gap: 6px; padding: 8px 18px; }
+  #profile h2 { font-size: 22px; }
+  #profile .cols { flex-wrap: nowrap; gap: 18px; }
+  #profile section { flex-basis: 0; gap: 4px; }
+  #profile .current b { font-size: 22px; }
+  #profile input { font-size: 17px; }
+  #profile .cta { font-size: 14px; padding: 7px 18px; }
+  #profile .msg { min-height: 16px; font-size: 13px; }
+  #profile .wallet { gap: 4px; padding-top: 5px; }
+  #profile .note { font-size: 12px; }
+  #profile .address { font-size: 19px; }
+  #profile th, #profile td { padding: 5px 8px; }
+  #profile td { font-size: 21px; }
+  #profile .ghost { padding: 4px 16px; }
+  #profile .ph-panel { gap: 6px; padding: 10px 18px; }
+  #profile .ph-panel h3 { font-size: 18px; }
+  #profile .ph-body { gap: 6px; }
+  #profile .ph-msg { font-size: 17px; }
+}

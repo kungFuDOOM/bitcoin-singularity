@@ -10,7 +10,7 @@ export class Corpse {
   constructor(enemy, dir, head, game) {
     this.root = enemy.model.root;
     this.parts = enemy.model.parts;
-    this.heavy = enemy.kind === 'sentinel';
+    this.heavy = !!enemy.T.heavy;
     this.scale = enemy.T.scale;
     this.pos = enemy.pos.clone();
     this.dir = new THREE.Vector3(dir.x, 0, dir.z);

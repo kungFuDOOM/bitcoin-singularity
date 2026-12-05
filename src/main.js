@@ -4,8 +4,10 @@ import { Pipeline } from './render/pipeline.js';
 import { makeMaterials } from './render/textures.js';
 import { FX } from './render/fx.js';
 import { Viewmodel } from './render/viewmodel.js';
-import { World, FIRES } from './world/world.js';
+import { World, FIRES, RANGES } from './world/world.js';
+import { WAVE_COUNT } from './game/waves.js';
 import { createSky } from './world/sky.js';
+import { ActorShadows } from './world/atmosFx.js';
 import { makeCharacterMaterials } from './entities/materials.js';
 import { Input, idleCommand } from './core/input.js';
 import { TouchControls, IS_HANDHELD } from './core/touch.js';
@@ -18,9 +20,15 @@ import { Music } from './core/music.js';
 import { HUD } from './ui/hud.js';
 import { Game } from './game/game.js';
 import { setupDebug } from './game/debug.js';
+import { takePhantomReturn, phantomWaiting } from './profile/phantomReturn.js';
+import { RESUME_KEY } from './profile/staleBuild.js';
+import { createStats, syncStats } from './profile/stats.js';
+import { mountCoinCa } from './ui/coinCa.js';
+import { getWallet } from './profile/wallet.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+const phantomReturn = takePhantomReturn(); // public/phantom-return.js already cleaned the address bar
 
 async function loadAssets() {
   const loader = new THREE.TextureLoader();
@@ -66,6 +74,21 @@ async function boot() {
   M.glowTex = fx.glowTex;
   const viewmodel = new Viewmodel(M, envMap);
   pipeline.setup(scene, camera, viewmodel.scene, viewmodel.camera);
+  pipeline.onTier = (tier) => {
+    world.setShadowSize(tier.shadow);
+    world.setFireLights(tier.fires);
+    world.motes.pixelRatio = tier.ratio;
+    fx.density = tier.density;
+    // LOW, and AUTO once it has had to give up bloom, draw less of the far map
+    const lean = tier.density < 1 || !tier.bloom;
+    world.ranges = lean ? RANGES.lean : RANGES.full;
+    coreDetail = !lean;
+    game?.core.beacon.setDetail(coreDetail);
+  };
+  let game, input; // assigned below; the touch layer can call back before then
+  let coreDetail = true;
+  pipeline.setQuality(settings.graphics);
+  const actorShadows = new ActorShadows(scene);
   const audio = new Audio();
   const music = new Music(null, null, { maxVoices: IS_HANDHELD ? 88 : 112 });
   music.prepare(); // instruments are synthesised in the background, ready for the first gesture
@@ -73,7 +96,6 @@ async function boot() {
   audio.onEffect = (name, amount) => { if (name === 'glitch') music.glitch(); else music.duck(amount); };
   const hud = new HUD();
   const pad = new Gamepads();
-  let game, input; // assigned below; the touch layer can call back before then
   let scheme = '';
   const refreshScheme = () => {
     const next = pad.connected ? 'pad' : touch.active ? 'touch' : 'kb';
@@ -100,9 +122,17 @@ async function boot() {
   });
   input = new Input(canvas, { touch, pad });
   game = new Game({ scene, camera, world, fx, audio, music, hud, viewmodel, materials: M });
+  game.core.beacon.setDetail(coreDetail);
   game.rumble = (strong, weak, ms) => { if (input.lastDevice === 'pad') pad.rumble(strong, weak, ms); };
 
+  const stats = createStats(game);
+  game.onReset = () => stats.end();
+  addEventListener('pagehide', () => stats.end({ unloading: true }));
   let hadLock = false, endedAt = 0;
+  /** The profile screen (src/profile/), loaded when first opened. */
+  let profile = null, profileLoading = null;
+  /** The online session (src/net/), loaded only when online play is first opened. */
+  let online = null, onlineLoading = null;
   const show = (id) => {
     for (const s of ['title', 'pause', 'end']) $(s).classList.toggle('hidden', s !== id);
     $('hud').classList.toggle('hidden', game.state === 'title' || game.state === 'won' || game.state === 'lost');
@@ -118,13 +148,16 @@ async function boot() {
   };
   const play = (lock = true) => { audio.unlock(); setState('playing'); if (lock) input.lock(); };
   const deploy = (lock = true) => {
+    if (online?.isGuest) { audio.unlock(); notice('WAITING FOR HOST'); return; }
     game.reset();
+    if (!params.has('shot')) stats.begin('solo'); // 'coop' by itself if friends are in
     music.setIntensity(1, { calm: true }); // the countdown to first contact builds from here
     play(lock);
   };
   function pause() { if (game.state !== 'playing') return; setState('paused'); if (input.locked) document.exitPointerLock(); }
 
   game.onEnd = (won) => {
+    stats.end();
     setState(won ? 'won' : 'lost');
     endedAt = performance.now();
     if (input.locked) document.exitPointerLock();
@@ -139,7 +172,7 @@ async function boot() {
     $('end-kills').textContent = game.kills;
     $('end-heads').textContent = game.headshots;
     $('end-score').textContent = game.score.toLocaleString('en-US');
-    $('end-wave').textContent = game.wave > 5 ? 'CORE' : `${game.wave} / 5`;
+    $('end-wave').textContent = game.wave > WAVE_COUNT ? 'CORE' : `${game.wave} / ${WAVE_COUNT}`;
   };
 
   const slider = $('sens');
@@ -148,10 +181,52 @@ async function boot() {
   $('options').addEventListener('click', (e) => e.stopPropagation());
   showSensitivity();
 
+  const graphicsButtons = [...$('graphics').querySelectorAll('button')];
+  const showGraphics = () => { for (const b of graphicsButtons) b.setAttribute('aria-pressed', String(b.dataset.graphics === settings.graphics)); };
+  $('graphics').addEventListener('click', (e) => {
+    e.stopPropagation(); // a click elsewhere on the pause screen resumes
+    const button = e.target.closest('button');
+    if (!button) return;
+    button.blur();
+    if (button.dataset.graphics === settings.graphics) return;
+    settings.setGraphics(button.dataset.graphics);
+    pipeline.setQuality(settings.graphics);
+    showGraphics();
+  });
+  showGraphics();
+
   $('title').addEventListener('click', () => deploy());
+  // using the legal links must not deploy, and the game-wide menu and selection blocks don't apply to them
+  const legal = $('title').querySelector('.legal');
+  for (const type of ['click', 'contextmenu', 'selectstart']) legal.addEventListener(type, (e) => e.stopPropagation());
+  legal.addEventListener('keydown', (e) => { if (e.code === 'Enter') e.stopPropagation(); });
+  mountCoinCa(legal);
   $('pause').addEventListener('click', () => play());
   $('restart').addEventListener('click', () => deploy());
-  $('quit').addEventListener('click', (e) => { e.stopPropagation(); game.reset(); music.setIntensity(0); setState('title'); });
+  const toTitle = () => { game.reset(); music.setIntensity(0); setState('title'); };
+  $('quit').addEventListener('click', (e) => { e.stopPropagation(); if (online?.isGuest) online.leave('You left the online game.'); else toTitle(); });
+  const loadOnline = () => (onlineLoading ||= import('./net/session.js').then((m) => (online = m.createSession({
+    game, input, pad, touch, audio, music, hud, stats, setState, play, toTitle, openProfile, tick: (dt) => tick(dt),
+    refreshPrompts: () => applyScheme(scheme, hud),
+  }))).catch((err) => { onlineLoading = null; notice('COULD NOT LOAD ONLINE PLAY'); throw err; }));
+  const openOnline = () => { audio.unlock(); loadOnline().then((s) => s.open()).catch(console.error); };
+  $('online').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); openOnline(); });
+  const loadProfile = () => (profileLoading ||= import('./profile/screen.js').then((m) => (profile = m.createProfileScreen({
+    inRoom: () => !!online?.info.role,
+    onTitle: () => game.state === 'title',
+    playing: () => game.state === 'playing',
+    onChange: () => { paintProfileButton(); online?.profileChanged(); },
+  }))).catch((err) => { profileLoading = null; notice('COULD NOT LOAD THE PROFILE'); throw err; }));
+  function openProfile() { audio.unlock(); loadProfile().then((s) => { if (game.state !== 'playing') s.open(); }).catch(console.error); }
+  /** Signed out, the title button says how to get a profile. */
+  function paintProfileButton() {
+    const button = $('profile-btn'), signedOut = !getWallet();
+    button.classList.toggle('signed-out', signedOut);
+    button.querySelector('.pf-main').textContent = signedOut ? 'SIGN IN WITH PHANTOM' : 'PROFILE';
+    button.querySelector('.pf-sub').hidden = !signedOut;
+  }
+  paintProfileButton();
+  $('profile-btn').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); openProfile(); });
   canvas.addEventListener('mousedown', () => { audio.unlock(); if (game.state === 'playing' && !input.locked) input.lock(); });
   document.addEventListener('pointerlockchange', () => {
     if (input.locked) hadLock = true;
@@ -163,7 +238,10 @@ async function boot() {
       if (game.state === 'playing') pause();
       else if (game.state === 'paused' && e.code === 'KeyP') play();
     }
+    if (online?.panelOpen || profile?.isOpen) return;
     if (e.code === 'Enter' && game.state === 'title') deploy();
+    if (e.code === 'KeyO' && !e.repeat && game.state === 'title') { e.preventDefault(); openOnline(); }
+    if (e.code === 'KeyP' && !e.repeat && game.state === 'title') { e.preventDefault(); openProfile(); }
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -190,7 +268,11 @@ async function boot() {
     audio.unlock(true);
     const state = game.state;
     if (hit(PAD.VIEW)) toggleMute();
-    if (state === 'title') { if (hit(PAD.A) || hit(PAD.MENU)) deploy(false); }
+    if (profile?.isOpen) profile.padMenu(pad.pressed);
+    else if (online?.panelOpen) online.padMenu(pad.pressed);
+    else if (state === 'title' && hit(PAD.X)) openProfile();
+    else if (state === 'title' && hit(PAD.Y)) openOnline();
+    else if (state === 'title') { if (hit(PAD.A) || hit(PAD.MENU)) deploy(false); }
     else if (state === 'playing') { if (hit(PAD.MENU)) pause(); }
     else if (state === 'paused') {
       if (hit(PAD.A) || hit(PAD.MENU)) play(false);
@@ -206,11 +288,14 @@ async function boot() {
     pad.poll(dt);
     padMenus();
     const state = game.state;
-    if (state !== 'paused') {
+    // online, the menu never stops the fight
+    const running = !!online?.live;
+    if (state !== 'paused' || running) {
       time += dt;
-      if (state === 'playing') {
-        const cmd = input.command(dt);
-        game.update(dt, game.player.alive ? cmd : idle);
+      if (state === 'playing' || (state === 'paused' && running)) {
+        const cmd = state === 'playing' ? input.command(dt) : idle;
+        if (online?.isGuest) online.play(dt, cmd);
+        else game.update(dt, game.player.alive ? cmd : idle);
         touch.paint(game.player.sprinting || game.player.sprintLock);
         hud.update(game, dt);
         if (adapt) pipeline.adapt(adapt);
@@ -222,15 +307,17 @@ async function boot() {
       }
       world.update(time, camera);
       world.quantum.setRecovered(game.decrypt);
-      game.core.update(dt, time, fx);
+      game.core.update(dt, time, fx, camera.position);
+      actorShadows.update([...game.teammates, ...game.enemies].filter((a) => a.alive), world.collision);
       fx.update(dt, camera.position);
       const p = game.player;
       audio.update(dt, { x: p.pos.x, z: p.pos.z, yaw: p.yaw }, game.core.pos, game.core.alive);
     }
+    online?.afterTick(dt);
     input.endFrame();
   };
 
-  const debug = setupDebug(game, { deploy, params, input, tick, music });
+  const debug = setupDebug(game, { deploy, params, input, tick, music, pipeline, online: () => online });
 
   const clock = new THREE.Timer();
   let drawn = false;
@@ -248,6 +335,12 @@ async function boot() {
   setState('title');
   $('title').style.setProperty('--art', `url("${new URL(`${import.meta.env.BASE_URL}assets/keyart.jpg`, location.href).href}")`);
   debug.start();
+  if (phantomReturn || phantomWaiting()) loadProfile().then((s) => s.resumePhantom(phantomReturn)).catch(console.error);
+  try { if (sessionStorage.getItem(RESUME_KEY)) { sessionStorage.removeItem(RESUME_KEY); openProfile(); } } catch { /* storage blocked */ }
+  syncStats();
+  // test hooks: ?host=1 opens a room, ?join=CODE joins one (?name=Foo sets the display name)
+  if (params.get('host') === '1') loadOnline().then((s) => s.host()).catch(console.error);
+  else if (params.get('join')) loadOnline().then((s) => s.join(params.get('join'))).catch(console.error);
   pipeline.renderer.setAnimationLoop(frame);
 }
 

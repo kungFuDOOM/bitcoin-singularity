@@ -4,10 +4,34 @@ import { createCoin, animateCoin } from './coinModel.js';
 import { angleDamp, damp, rand, pick, raySphere } from '../core/utils.js';
 
 export const SQUAD = [
-  { name: 'SATOSHI', accent: 0xf7931a, tracer: 0xff9a2a, slot: [-2.7, 4.6] },
-  { name: 'HODL', accent: 0x2f8cff, tracer: 0x4aa8ff, slot: [3.1, 5.8] },
+  { name: 'SATOSHI', accent: 0xf7931a, tracer: 0xff9a2a, slot: [-2.8, -0.8] },
+  { name: 'HODL', accent: 0x2f8cff, tracer: 0x4aa8ff, slot: [4.4, -3.0] },
   { name: 'LASER EYES', accent: 0xd8261c, tracer: 0x55c8ff, slot: [3.0, -1.2], laserEyes: true },
 ];
+
+// the player's line of fire: a wedge ahead of the aim that teammates should not stand in
+const AIM_RANGE = 14, AIM_HALF = 1, AIM_SLOPE = 0.55; // metres, metres, tan(~29 degrees)
+
+/** If `point` is in the line of fire, the spot beside it on the flank; otherwise null. */
+export function flankOfAim(player, point, slotSide) {
+  const s = Math.sin(player.aimYaw), c = Math.cos(player.aimYaw);
+  const dx = point.x - player.pos.x, dz = point.z - player.pos.z;
+  const ahead = -s * dx - c * dz, side = c * dx - s * dz;
+  const half = AIM_HALF + ahead * AIM_SLOPE;
+  if (ahead <= 0 || ahead > AIM_RANGE || Math.abs(side) >= half) return null;
+  // leave by the nearer edge; near the middle, head for the formation side
+  const shift = Math.sign(Math.abs(side) > 0.5 ? side : slotSide) * (half + 0.6) - side;
+  return new THREE.Vector3(point.x + c * shift, 0, point.z - s * shift);
+}
+
+/** The same, against every human's line of fire. */
+function flankOfAny(game, point, slotSide) {
+  for (const h of game.humans()) {
+    const spot = (h.alive || h === game.player) && flankOfAim(h, point, slotSide);
+    if (spot) return spot;
+  }
+  return null;
+}
 
 export class Teammate extends Actor {
   constructor(scene, M, def) {
@@ -43,12 +67,13 @@ export class Teammate extends Actor {
   }
 
   revive(game, quiet = false) {
-    const p = game.player.pos;
+    const p = game.leader.pos;
     const spot = p.clone().add(new THREE.Vector3(rand(-3, 3), 0, rand(2, 4)));
     this.reset(p);
-    const j = game.nav.nearestFree(game.nav.cell(spot.x), game.nav.cell(spot.z));
+    const j = game.nav.nearestFree(spot.x, spot.z);
     game.nav.cellCenter(j, this.pos);
     game.fx.flash(this.center(), [3, 1.7, 0.3], 2.4, 0.4);
+    game.emit('revive', this.center());
     if (!quiet) game.hud.toast(this.name, pick(['Back in the fight!', 'Buying the dip!', 'Still stacking.']));
   }
 
@@ -96,7 +121,7 @@ export class Teammate extends Actor {
     if (this.target && !(this.target.alive && (this.target !== game.core || game.core.vulnerable))) this.target = null;
 
     // follow a formation slot around the player
-    const p = game.player, [sx, sz] = this.def.slot;
+    const p = game.leader, [sx, sz] = this.def.slot;
     const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
     const goal = new THREE.Vector3(p.pos.x + cy * sx - sy * sz, 0, p.pos.z - sy * sx - cy * sz);
     if (!game.nav.isFree(goal.x, goal.z)) goal.set(p.pos.x + cy * sx * 0.5, 0, p.pos.z - sy * sx * 0.5);
@@ -105,12 +130,19 @@ export class Teammate extends Actor {
     if (moving) this.strafeGoal = null;
     else if (this.target) {
       if (!this.strafeGoal || Math.random() < dt * 0.6) {
-        const g = this.pos.clone().add(new THREE.Vector3(rand(-1.5, 1.5), 0, rand(-1.5, 1.5)));
+        let g = this.pos.clone().add(new THREE.Vector3(rand(-1.5, 1.5), 0, rand(-1.5, 1.5)));
+        g = flankOfAny(game, g, sx) || g;
         this.strafeGoal = game.nav.isFree(g.x, g.z) ? g : null;
       }
     }
     const speed = Math.min(8.8, 2.6 + away * 0.9);
-    this.navigate(game, moving ? goal : this.strafeGoal, moving ? speed : 1.6, dt, 0.6);
+    // standing in the line of fire, or about to strafe into it, means stepping out to the flank
+    let aside = moving ? null : flankOfAny(game, this.pos, sx) || (this.strafeGoal && flankOfAny(game, this.strafeGoal, sx));
+    if (aside) {
+      if (!game.nav.isFree(aside.x, aside.z)) aside = goal;
+      this.strafeGoal = null;
+    }
+    this.navigate(game, moving ? goal : aside || this.strafeGoal, moving ? speed : aside ? 4.5 : 1.6, dt, 0.6);
     this.separate([game.player, ...game.teammates, ...game.enemies], dt);
     this.stuckT = away > 14 ? this.stuckT + dt : 0;
     if (away > 38 || this.stuckT > 7) this.revive(game, true);
@@ -159,15 +191,17 @@ export class Teammate extends Actor {
     const dir = aim.clone().sub(muzzle).normalize();
     const wall = game.world.collision.raycast(muzzle, dir, 80);
     let end = wall ? wall.point : muzzle.clone().addScaledVector(dir, 60);
+    let scar = null;
     if (hit && isCore) {
       const t = raySphere(muzzle, dir, game.core.aimPoint, game.core.hitRadius);
       if (t < (wall?.t ?? 80)) { end = muzzle.clone().addScaledVector(dir, t); game.damageCore(6, end, this); }
     } else if (hit && (!wall || wall.t > dist - 0.5)) {
       end = aim;
       game.damageEnemy(this.target, 11, { point: aim, dir, source: this });
-    } else if (wall) game.fx.impact(wall);
+    } else if (wall) game.fx.impact((scar = wall));
     game.fx.tracer(muzzle, end, this.def.tracer, 0.014);
     game.fx.flash(muzzle, [4, 2.2, 0.6], 0.42, 0.06);
     game.audio.play('rifle_far', this.pos, 0.35);
+    game.emit('ai', this.id, muzzle, end, this.def.tracer, scar?.normal);
   }
 }

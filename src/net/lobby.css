@@ -1,0 +1,54 @@
+/* Online play: loaded with the rest of the net code, in the look of the menus. */
+#lobby { position: fixed; inset: 0; z-index: 25; display: none; align-items: center; justify-content: center; padding: 8px; background: rgba(10, 7, 6, .72); backdrop-filter: blur(5px); }
+#lobby.open { display: flex; }
+#lobby .box { display: flex; flex-direction: column; align-items: center; gap: 12px; width: min(460px, 96vw); max-height: 100%; overflow: auto; padding: 18px 24px; text-align: center; background: rgba(12, 8, 6, .94); border-top: 3px solid var(--orange); box-shadow: 0 10px 40px #000; }
+#lobby h2 { font-size: 34px; font-weight: 900; letter-spacing: .22em; color: var(--orange); }
+#lobby p { font-size: 15px; letter-spacing: .04em; opacity: .85; }
+#lobby .cta { font-size: 18px; padding: 10px 30px; }
+#lobby .me { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px; }
+#lobby .me span { font-size: 11px; font-weight: 700; letter-spacing: .28em; opacity: .6; }
+#lobby .me b { font-size: 20px; font-weight: 900; letter-spacing: .06em; color: #ffd36a; }
+#lobby .me i { font-size: 12px; font-weight: 800; letter-spacing: .08em; }
+#lobby .me .ghost { font-size: 11px; padding: 4px 10px; }
+.wbadge { font-style: normal; color: #bdf4ff; text-shadow: 0 0 8px #22d3ff; }
+#lobby .or { font-size: 11px; font-weight: 700; letter-spacing: .28em; opacity: .6; }
+#lobby .row { display: flex; gap: 10px; align-items: stretch; justify-content: center; }
+#lobby input { width: 210px; min-width: 0; font: inherit; font-size: 24px; font-weight: 900; letter-spacing: .18em; text-align: center; text-transform: uppercase; color: #ffe2b0; background: rgba(0, 0, 0, .6); border: 1px solid rgba(247, 147, 26, .7); user-select: text; -webkit-user-select: text; touch-action: manipulation; }
+#lobby input::placeholder { font-size: 14px; opacity: .45; }
+#lobby .msg { min-height: 18px; font-size: 15px; font-weight: 700; color: #ffb080; }
+#lobby button, #roombar button { cursor: pointer; touch-action: manipulation; }
+#lobby button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+
+#roombar { position: fixed; left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); z-index: 22; display: none; flex-direction: column; gap: 6px; width: 232px; max-height: calc(100% - 20px); overflow: auto; padding: 8px 10px 10px; background: rgba(8, 6, 5, .88); border-left: 3px solid var(--orange); text-align: left; }
+#roombar.show { display: flex; }
+#roombar .head { display: flex; align-items: baseline; gap: 10px; }
+#roombar .head b { font-size: 24px; font-weight: 900; letter-spacing: .14em; color: #ffd36a; user-select: text; -webkit-user-select: text; }
+#roombar ul { list-style: none; display: flex; flex-direction: column; gap: 3px; }
+#roombar li { display: flex; align-items: center; gap: 6px; min-height: 22px; font-size: 14px; font-weight: 800; letter-spacing: .06em; }
+#roombar li .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#roombar li .coin { margin-left: auto; font-size: 10px; letter-spacing: .16em; opacity: .65; white-space: nowrap; }
+#roombar li.ai { opacity: .45; }
+#roombar li.you .name { color: var(--orange); }
+#roombar .waiting { font-size: 12px; font-weight: 900; letter-spacing: .2em; color: #bdf4ff; }
+#roombar .tools { display: flex; gap: 5px; flex-wrap: wrap; }
+#roombar button { font: inherit; font-size: 11px; font-weight: 800; letter-spacing: .14em; color: #d8cfc4; background: rgba(0, 0, 0, .4); border: 1px solid rgba(255, 255, 255, .3); padding: 5px 9px; }
+#roombar button.on { color: #160b02; background: var(--orange); border-color: var(--orange); }
+#roombar button.leave { color: #ff8a78; border-color: rgba(255, 80, 60, .6); }
+#roombar button.kick { padding: 2px 6px; font-size: 10px; }
+
+body.net-guest #title .cta, body.net-guest #restart { animation: none; filter: saturate(.35) brightness(.85); cursor: default; }
+body.net-guest #title, body.net-guest #end { cursor: default; }
+
+@media (max-height: 520px) {
+  #lobby .box { gap: 8px; padding: 10px 20px; }
+  #lobby h2 { font-size: 24px; }
+  #lobby p { font-size: 13px; }
+  #lobby .cta { font-size: 16px; padding: 8px 24px; }
+  #lobby input { font-size: 20px; }
+  #lobby .ghost { padding: 4px 16px; }
+  #lobby .me b { font-size: 17px; }
+  #lobby .me .ghost { padding: 3px 8px; }
+  #roombar { width: 214px; gap: 4px; padding: 6px 8px 8px; }
+  #roombar .head b { font-size: 20px; }
+  #roombar li { font-size: 13px; min-height: 20px; }
+}

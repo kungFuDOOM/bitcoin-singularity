@@ -1,83 +1,153 @@
 import * as THREE from 'three';
 import { Builder, cyl, rbox, torus, limb } from '../render/builder.js';
-import { toTexture } from '../render/textures.js';
+import { grounded } from '../render/surface.js';
+import { contactShadows, Motes } from './atmosFx.js';
+import { graffiti } from './graffiti.js';
 import { Collision } from './collision.js';
 import { createSky, FOG_COLOR, SUN_DIR } from './sky.js';
 import { QuantumProps } from './quantumProps.js';
+import { buildDistricts, DISTRICT_BUILDINGS, DISTRICT_SPAWNS, DISTRICT_FIRES } from './districts.js';
+import { BOUNDS, CORE, CANAL } from './layout.js';
 import { seeded, matrix, TAU } from '../core/utils.js';
 
 // [centerX, centerZ, width, depth, floors, material]
-const BUILDINGS = [
+const CITY_BUILDINGS = [
   [18, -20, 12, 15, 4, 'concrete'], [36.5, -16.5, 15, 11, 3, 'brick'], [21, -39, 14, 10, 5, 'concrete'], [40, -36.5, 12, 15, 4, 'brick'],
   [-19, -21, 13, 14, 5, 'brick'], [-37, -16, 14, 10, 3, 'concrete'], [-20, -39.5, 12, 11, 3, 'concrete'], [-40, -37, 13, 14, 5, 'concrete'],
   [19, 21, 13, 14, 3, 'brick'], [37.5, 17, 13, 12, 5, 'concrete'], [22, 39, 14, 12, 4, 'concrete'], [41, 38, 11, 13, 3, 'brick'],
   [-18.5, 20, 12, 13, 4, 'concrete'], [-37, 16.5, 14, 11, 4, 'brick'], [-21, 39.5, 15, 11, 3, 'brick'], [-41, 38, 11, 14, 5, 'concrete'],
 ];
+const BUILDINGS = [...CITY_BUILDINGS, ...DISTRICT_BUILDINGS];
 
-export const SPAWNS = [[0, -46], [-6, -44], [7, -45], [46, 0], [46, -5], [-46, 1], [-46, 5], [31, -30], [-30, -29], [30, 29], [-30, 29]];
+export const CITY_SPAWNS = [[0, -46], [-6, -44], [7, -45], [46, 0], [46, -5], [-46, 1], [-46, 5], [31, -30], [-30, -25], [30, 29], [-30, 29]];
+export const SPAWNS = [...CITY_SPAWNS, ...DISTRICT_SPAWNS];
 export const FIRES = [
   [-8.6, 0.3, 29.5, 1.0], [10.5, 0.3, -9, 1.2], [-24, 0.3, -4.5, 1.1], [27, 0.3, 4.8, 0.9], [3.5, 0.3, -37, 1.4],
   [-11.6, 7.2, -19, 1.1], [11.7, 3.9, 23, 0.9], [-30, 0.3, 30, 1.0], [31, 0.3, -31.5, 0.8],
+  ...DISTRICT_FIRES,
 ];
+const FIRE_LIGHTS = 5;
+
+/**
+ * The map is merged and instanced in stretches along the route, so what is behind the
+ * camera or lost in the fog is never submitted. [minZ, maxZ]
+ */
+const STRETCHES = [[-50, 62], [-110, -50], [-170, -110], [-268, -170]];
+/*
+ * How much of a stretch is drawn, by its distance up or down the map from the camera (m):
+ * all of it within `detail`, only its big shapes out to `draw`, and beyond that nothing,
+ * the fog having all but swallowed it (the core's beacon is not part of any stretch).
+ * `shadow` is how near it must be to cast (and to show its finest litter), `litter` how
+ * near for its rubble.
+ */
+export const RANGES = {
+  full: { draw: 125, detail: 55, shadow: 20, litter: 45 },
+  lean: { draw: 100, detail: 40, shadow: 8, litter: 30 },
+};
+
+// the sun's shadow box follows the camera; these are its axes
+const SUN_RIGHT = new THREE.Vector3(0, 1, 0).cross(SUN_DIR).normalize();
+const SUN_UP = SUN_DIR.clone().cross(SUN_RIGHT).normalize();
+const SHADOW_HALF = 62;
+const _focus = new THREE.Vector3();
+const FAR_MIN = 600; // vertices
+// turns the charred material into the near-black of a building's insides, sparing a draw call
+const INTERIOR = new THREE.Color(0.52, 0.47, 0.5);
 
 export class World {
   constructor(scene, mats) {
     this.scene = scene;
     this.mats = mats;
+    /** Glowing trim, tinted per part. */
+    this.neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 2, 2), vertexColors: true });
+    this.neon.userData.noShadow = true;
     this.collision = new Collision();
     this.coverPoints = [];
     this.rng = seeded(1337);
     this.root = new THREE.Group();
     scene.add(this.root);
+    this.ranges = RANGES.full;
+    this.showAll = false; // the overview camera sees the whole map
+    this.stretches = STRETCHES.map(([minZ, maxZ]) => {
+      const group = new THREE.Group();
+      this.root.add(group);
+      return { minZ, maxZ, group, b: new Builder(), litter: [], key: '' };
+    });
 
     this.sky = createSky();
     scene.add(this.sky);
-    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.012);
+    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0112);
 
     this.lights();
-    const b = new Builder();
-    this.ground(b);
-    for (const def of BUILDINGS) this.building(b, ...def);
-    this.perimeter(b);
-    this.skyline(b);
-    this.props(b);
-    b.build(this.root);
-    this.quantum = new QuantumProps(this.root, this.collision, mats);
-    this.rubble();
+    const base = new Builder(); // always drawn: the ground and the far skyline
+    this.ground(base);
+    for (const def of BUILDINGS) this.building(this.stretch(def[1]).b, ...def);
+    this.perimeter();
+    this.skyline(base);
+    this.props(this.stretches[0].b);
+    buildDistricts(this);
+    this.quantum = new QuantumProps((z) => this.stretch(z), this.collision, mats, this.neon);
     this.fireLights();
+    base.build(this.root);
+    for (const s of this.stretches) s.b.build(s.group, { lod: true });
+    this.rubble();
+    graffiti((z) => this.stretch(z));
+    this.root.add(contactShadows(this.collision.boxes));
+    this.motes = new Motes();
+    this.root.add(this.motes.points);
   }
 
+  /** The stretch of map that `z` falls in. */
+  stretch(z) { return this.stretches.find((s) => z >= s.minZ) || this.stretches[this.stretches.length - 1]; }
+
   lights() {
-    this.scene.add(new THREE.HemisphereLight(0xb6a8b4, 0x4a3626, 1.3));
-    const sun = new THREE.DirectionalLight(0xffa862, 3.4);
+    // warm low sun against a cool sky fill: the teal/orange split starts in the lighting
+    this.scene.add(new THREE.HemisphereLight(0x96aace, 0x553a28, 1.4));
+    const sun = new THREE.DirectionalLight(0xffa258, 4.1);
     sun.position.copy(SUN_DIR).multiplyScalar(90);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const c = sun.shadow.camera;
-    c.left = -62; c.right = 62; c.top = 62; c.bottom = -62; c.near = 10; c.far = 200;
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.05;
+    c.left = -SHADOW_HALF; c.right = SHADOW_HALF; c.top = SHADOW_HALF; c.bottom = -SHADOW_HALF; c.near = 10; c.far = 200;
+    sun.shadow.bias = -0.00025;
+    sun.shadow.normalBias = 0.045;
+    sun.shadow.radius = 1.6;
     this.scene.add(sun, sun.target);
-    const fill = new THREE.DirectionalLight(0x6f8cc8, 0.95);
+    this.sun = sun;
+    const fill = new THREE.DirectionalLight(0x5f94cc, 1.15);
     fill.position.set(40, 30, -30);
     this.scene.add(fill);
   }
 
+  /** Moves the shadow box along the route with the camera, in whole texels so edges don't crawl. */
+  followSun(camera) {
+    const texel = (SHADOW_HALF * 2) / this.sun.shadow.mapSize.x;
+    _focus.set(0, 0, camera.position.z - 18);
+    const a = Math.round(_focus.dot(SUN_RIGHT) / texel) * texel, b = Math.round(_focus.dot(SUN_UP) / texel) * texel, c = _focus.dot(SUN_DIR);
+    const target = this.sun.target.position.set(0, 0, 0).addScaledVector(SUN_RIGHT, a).addScaledVector(SUN_UP, b).addScaledVector(SUN_DIR, c);
+    this.sun.position.copy(target).addScaledVector(SUN_DIR, 90);
+  }
+
   ground(b) {
     const m = this.mats;
-    const asphalt = new THREE.PlaneGeometry(240, 240);
+    const width = 240, length = 460;
+    const asphalt = new THREE.PlaneGeometry(width, length);
     const uv = asphalt.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 24, uv.getY(i) * 24);
-    b.add(m.asphalt, asphalt, 0, 0, 0, -Math.PI / 2, 0, 0);
-    // sidewalks under every building, plus the core plaza
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (width / 10), uv.getY(i) * (length / 10));
+    b.add(m.asphalt, asphalt, 0, 0, -104, -Math.PI / 2, 0, 0);
+    // sidewalks under every building, plus the old plaza and the core arena
     for (const [x, z, w, d] of BUILDINGS) b.box(m.paving, w + 3, 0.12, d + 3, x, 0.0, z, { tint: 0xbbb2a8 });
     b.add(m.paving, flatRing(0.1, 11, 8), 0, 0.025, 0, 0, Math.PI / 8, 0);
-    // faded lane markings
-    for (let z = -47; z < 48; z += 5) if (Math.abs(z) > 12) b.box(m.concrete, 0.22, 0.02, 2.3, 0, 0.012, z, { tint: 0xe0b768 });
+    b.add(m.paving, flatRing(0.1, 22, 8), CORE.x, 0.025, CORE.z, 0, Math.PI / 8, 0);
+    // faded lane markings, leading north all the way to the core
+    for (let z = CORE.z + 22; z < 48; z += 5) {
+      if (Math.abs(z) > 12 && (z < CANAL.minZ - 1 || z > CANAL.maxZ + 1)) b.box(m.concrete, 0.22, 0.02, 2.3, 0, 0.012, z, { tint: 0xe0b768 });
+    }
     for (let x = -47; x < 48; x += 5) if (Math.abs(x) > 12) b.box(m.concrete, 2.3, 0.02, 0.22, x, 0.012, 0, { tint: 0xe0b768 });
     // craters
     const r = this.rng;
-    for (const [x, z, s] of [[4, 24, 1.8], [-14, 5, 1.4], [13, -33, 2.1], [-5, -26, 1.2], [33, 2, 1.6], [-33, -3, 1.9]]) {
+    for (const [x, z, s] of [[4, 24, 1.8], [-14, 5, 1.4], [13, -33, 2.1], [-5, -26, 1.2], [33, 2, 1.6], [-33, -3, 1.9],
+      [5, -85, 1.2], [-22, -112, 1.8], [10, -140, 1.6], [3, -176, 2], [-9, -214, 1.7], [16, -236, 1.5]]) {
       b.add(m.char, new THREE.CircleGeometry(s, 18), x, 0.02, z, -Math.PI / 2, 0, 0);
       for (let i = 0; i < 18; i++) {
         const a = (i / 18) * TAU, rr = s * r.range(0.95, 1.15);
@@ -148,7 +218,7 @@ export class World {
     }
     // dark interior mass so windows read as depth
     const inner = Math.max(1, floors - 2.2) * fh;
-    b.box(m.void, w - 1.5, inner, d - 1.5, cx, inner / 2, cz);
+    b.box(m.char, w - 1.5, inner, d - 1.5, cx, inner / 2, cz, { tint: INTERIOR });
     for (let i = 0; i < 7; i++) {
       const sw = r.range(1.5, w * 0.45), sd = r.range(1.5, d * 0.45);
       b.box(m.concrete, sw, 0.25, sd, cx + r.range(-1, 1) * (w - sw) * 0.45, r.int(1, Math.max(1, floors - 1)) * fh + r.range(-0.2, 0.2),
@@ -156,23 +226,26 @@ export class World {
     }
   }
 
-  perimeter(b) {
-    const r = this.rng;
-    for (let side = 0; side < 4; side++) {
-      let p = -62;
-      while (p < 62) {
+  /** Scenery ringing the playable rectangle, with a barricade across each street end. */
+  perimeter() {
+    const r = this.rng, m = this.mats;
+    const south = BOUNDS.maxZ + 6, north = BOUNDS.minZ - 6;
+    const row = (from, to, place) => {
+      let p = from;
+      while (p < to) {
         const len = r.range(9, 15), floors = r.int(3, 6), mat = r() < 0.5 ? 'brick' : 'concrete';
-        const streetGap = Math.abs(p + len / 2) < 10;
-        const off = streetGap ? 66 : 55;
-        const c = p + len / 2;
-        if (side < 2) this.building(b, c, side ? off : -off, len - 0.3, 9, floors, mat, false);
-        else this.building(b, side === 2 ? off : -off, c, 9, len - 0.3, floors, mat, false);
+        place(p + len / 2, len - 0.3, floors, mat);
         p += len;
       }
+    };
+    for (const side of [-1, 1]) {
+      row(north - 5, south + 7, (c, len, floors, mat) => this.building(this.stretch(c).b, side * (Math.abs(c) < 10 ? 66 : 55), c, 9, len, floors, mat, false));
     }
-    // barricades closing the streets at the map edge
-    const m = this.mats;
-    for (const [x, z, horiz] of [[0, -50, 1], [0, 50, 1], [-50, 0, 0], [50, 0, 0]]) {
+    for (const [z, out] of [[south, 1], [north, -1]]) {
+      row(-62, 62, (c, len, floors, mat) => this.building(this.stretch(z).b, c, z + (Math.abs(c) < 10 ? out * 11 : 0), len, 9, floors, mat, false));
+    }
+    for (const [x, z, horiz] of [[0, BOUNDS.minZ - 1, 1], [0, BOUNDS.maxZ + 1, 1], [BOUNDS.minX - 1, 0, 0], [BOUNDS.maxX + 1, 0, 0]]) {
+      const b = this.stretch(z).b;
       for (let i = -11; i <= 11; i += 1.6) {
         const px = x + (horiz ? i : r.range(-0.4, 0.4)), pz = z + (horiz ? r.range(-0.4, 0.4) : i);
         b.box(m.rust, 1.7, r.range(1.4, 3), 1.3, px, 0.9, pz, { ry: r.range(-0.4, 0.4), rz: r.range(-0.15, 0.15) });
@@ -185,9 +258,12 @@ export class World {
     const m = this.mats, r = this.rng;
     const far = new THREE.MeshStandardMaterial({ color: 0x2c211f, roughness: 1, vertexColors: true });
     far.userData.noShadow = true;
-    for (let i = 0; i < 90; i++) {
-      const a = (i / 90) * TAU + r.range(-0.03, 0.03), dist = r.range(78, 125);
-      const x = Math.cos(a) * dist, z = Math.sin(a) * dist, w = r.range(6, 13), h = r.range(10, 38);
+    const spots = [];
+    // a long box of towers: down both flanks, then across each end
+    for (let z = -320; z <= 110; z += 12) for (const side of [-1, 1]) spots.push([side * r.range(78, 118), z + r.range(-4, 4), side > 0 ? 0 : Math.PI]);
+    for (let x = -66; x <= 66; x += 13) spots.push([x + r.range(-4, 4), r.range(88, 118), Math.PI / 2], [x + r.range(-4, 4), r.range(-325, -296), -Math.PI / 2]);
+    for (const [x, z, a] of spots) {
+      const w = r.range(6, 13), h = r.range(10, 38);
       b.box(far, w, h * 0.7, w, x, h * 0.35, z, { ry: -a });
       for (let k = 0; k < 6; k++) {
         const hh = r.range(2, h * 0.45);
@@ -214,6 +290,18 @@ export class World {
     for (const [x, z] of [[-10.6, 23], [-10, 24], [10.4, -24], [28, 12.5], [-28, -12], [11, 35], [-3, -44], [44, 8], [-27, 28], [29, -26]]) this.barrel(b, x, z);
     for (const [x, z] of [[11, 14], [10.2, 13], [-11, -34], [-29, 10], [30, -10], [-9.8, 36.5]]) this.crate(b, x, z);
     for (const [x, z, lean] of [[-10.5, 31, 0.05], [10.5, 9, 0.22], [-10.5, -12, -0.4], [10.5, -38, 0.08], [24, 8.5, 0.12], [-25, -8.5, -0.1], [-10.5, 8, 0], [10.5, 44, -0.15]]) this.pole(b, x, z, lean);
+    this.monument(b);
+  }
+
+  /** The broken ledger stone in the middle of the old plaza. */
+  monument(b) {
+    const m = this.mats;
+    b.box(m.concrete, 3.2, 0.55, 3.2, 0, 0.27, 0);
+    b.box(m.concrete, 2.4, 0.5, 2.4, 0, 0.78, 0, { ry: 0.12 });
+    b.add(m.rust, torus(1.15, 0.22, 10, 32), 0.2, 1.65, 0, 0.35, 0.5, 0.2, 1, 1, 1, 0xffb050);
+    b.box(m.rust, 0.28, 1.5, 0.2, 0.2, 1.65, 0, { rx: 0.35, ry: 0.5, tint: 0xffb050 });
+    this.collision.add(0, 0, 3.2, 3.2, 1.05, 0, 'monument');
+    for (const side of [-1, 1]) this.coverPoints.push(new THREE.Vector3(side * 2.6, 0, 0), new THREE.Vector3(0, 0, side * 2.6));
   }
 
   sandbags(b, x, z, alongX, n) {
@@ -299,7 +387,7 @@ export class World {
     this.collision.add(x, z, 0.35, 0.35, 5);
   }
 
-  /** Instanced debris: heaps at building bases and scattered litter. */
+  /** Instanced debris: heaps at building bases and scattered litter, one set of instances per stretch. */
   rubble() {
     const r = this.rng, m = this.mats;
     const chunk = new THREE.DodecahedronGeometry(0.5, 0);
@@ -312,13 +400,17 @@ export class World {
     const slab = new THREE.BoxGeometry(1, 0.18, 0.7);
     const rod = new THREE.CylinderGeometry(0.018, 0.018, 1, 5);
     const paper = new THREE.PlaneGeometry(0.2, 0.28).rotateX(-Math.PI / 2);
+    // brick lumps (set 1) are drawn along with the concrete ones, tinted, to save their draw calls
+    const BRICK = 1, brick = new THREE.Color(0.9, 0.5, 0.38);
     const sets = [
-      [chunk, m.concrete, []], [chunk, m.brick, []], [slab, m.concrete, []], [rod, m.rust, []],
-      [paper, new THREE.MeshStandardMaterial({ color: 0x9d927f, roughness: 1, side: THREE.DoubleSide }), []],
+      [chunk, m.concrete], [chunk, m.concrete], [slab, m.concrete], [rod, m.rust],
+      [paper, new THREE.MeshStandardMaterial({ color: 0x9d927f, roughness: 1, side: THREE.DoubleSide })],
     ];
+    const lists = this.stretches.map(() => sets.map(() => []));
     const add = (set, x, y, z, s, flat = false) => {
+      if (z > CANAL.minZ && z < CANAL.maxZ) return; // nothing floats in the canal
       const rx = flat ? 0 : r.range(-0.6, 0.6), rz = flat ? 0 : r.range(-0.6, 0.6);
-      sets[set][2].push(matrix(x, y, z, set === 3 ? r.range(0.4, 1.5) : rx, r.range(0, TAU), rz, s).clone());
+      lists[this.stretches.indexOf(this.stretch(z))][set].push(matrix(x, y, z, set === 3 ? r.range(0.4, 1.5) : rx, r.range(0, TAU), rz, s).clone());
     };
     const heap = (x, z, rad, count) => {
       for (let i = 0; i < count; i++) {
@@ -329,73 +421,125 @@ export class World {
         if (i % 9 === 0) add(3, px, y + 0.35, pz, r.range(0.7, 1.7));
       }
     };
-    for (const [cx, cz, w, d] of BUILDINGS) {
-      for (let i = 0; i < 6; i++) {
-        const side = r.int(0, 3), t = r.range(-0.55, 0.55);
-        const x = cx + (side < 2 ? t * w : (side === 2 ? 1 : -1) * (w / 2 + 0.2));
-        const z = cz + (side < 2 ? (side ? 1 : -1) * (d / 2 + 0.2) : t * d);
-        heap(x, z, r.range(0.9, 2.1), r.int(22, 48));
+    const around = (list, heaps, lo, hi) => {
+      for (const [cx, cz, w, d] of list) {
+        for (let i = 0; i < heaps; i++) {
+          const side = r.int(0, 3), t = r.range(-0.55, 0.55);
+          const x = cx + (side < 2 ? t * w : (side === 2 ? 1 : -1) * (w / 2 + 0.2));
+          const z = cz + (side < 2 ? (side ? 1 : -1) * (d / 2 + 0.2) : t * d);
+          heap(x, z, r.range(0.9, 2.1), r.int(lo, hi));
+        }
       }
-    }
-    for (let i = 0; i < 1700; i++) add(r() < 0.7 ? 0 : 1, r.range(-49, 49), 0.02, r.range(-49, 49), r.range(0.04, 0.2) * (r() < 0.04 ? 1.8 : 1));
-    for (let i = 0; i < 350; i++) add(4, r.range(-47, 47), r.range(0.13, 0.16), r.range(-47, 47), r.range(0.7, 1.4), true);
-    for (let i = 0; i < 40; i++) heap(r.range(-48, 48), r() < 0.5 ? r.range(-48, -45) : r.range(45, 48), 1.2, 10);
-    const col = new THREE.Color();
-    for (const [geo, mat, list] of sets) {
-      const inst = new THREE.InstancedMesh(geo, mat === m.concrete || mat === m.brick || mat === m.rust ? plain(mat) : mat, list.length);
-      list.forEach((mx, i) => {
-        inst.setMatrixAt(i, mx);
-        inst.setColorAt(i, col.setScalar(r.range(0.55, 1.05)));
-      });
-      inst.castShadow = geo !== paper;
-      inst.receiveShadow = true;
-      this.root.add(inst);
-    }
-    this.graffiti();
-  }
-
-  graffiti() {
-    const paint = (text, color, x, y, z, ry, w = 6) => {
-      const c = document.createElement('canvas'); c.width = 1024; c.height = 256;
-      const g = c.getContext('2d');
-      g.font = '900 128px Impact, "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillStyle = color; g.shadowColor = color; g.shadowBlur = 10; g.fillText(text, 512, 128, 980);
-      const rng = seeded(text.length * 31);
-      for (let i = 0; i < 60; i++) g.fillRect(rng() * 1000, 150 + rng() * 40, 3, rng() * 60);
-      g.globalCompositeOperation = 'destination-out';
-      for (let i = 0; i < 1500; i++) g.fillRect(rng() * 1024, rng() * 256, rng() * 9, rng() * 4);
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshStandardMaterial({ map: toTexture(c, { repeat: false }), transparent: true, roughness: 1, depthWrite: false }));
-      mesh.position.set(x, y, z); mesh.rotation.y = ry;
-      this.root.add(mesh);
     };
-    // billboards hung on facades
-    paint('HODL THE LINE', '#f7931a', -12.42, 3.4, 20, Math.PI / 2, 8);
-    paint('NOT YOUR KEYS', '#e8dcc4', 12.42, 3.4, 20, -Math.PI / 2, 7);
-    paint('SUBMIT TO THE SINGULARITY', '#d01c14', 11.95, 3.5, -19, -Math.PI / 2, 9);
-    paint('21 MILLION STRONG', '#f7931a', -12.45, 3.4, -21, Math.PI / 2, 8);
+    around(CITY_BUILDINGS, 6, 22, 48);
+    around(DISTRICT_BUILDINGS, 4, 18, 36);
+    const scatter = (minZ, maxZ, chunks, papers) => {
+      for (let i = 0; i < chunks; i++) add(r() < 0.7 ? 0 : 1, r.range(-49, 49), 0.02, r.range(minZ, maxZ), r.range(0.04, 0.2) * (r() < 0.04 ? 1.8 : 1));
+      for (let i = 0; i < papers; i++) add(4, r.range(-47, 47), r.range(0.13, 0.16), r.range(minZ + 2, maxZ - 2), r.range(0.7, 1.4), true);
+    };
+    scatter(-49, 49, 1700, 350);
+    scatter(BOUNDS.minZ, -49, 2200, 450);
+    for (let i = 0; i < 40; i++) heap(r.range(-48, 48), r() < 0.5 ? r.range(BOUNDS.minZ + 1, BOUNDS.minZ + 4) : r.range(45, 48), 1.2, 10);
+    for (let i = 0; i < 60; i++) heap((r() < 0.5 ? -1 : 1) * r.range(45, 48), r.range(BOUNDS.minZ, -52), 1.2, 9);
+    const col = new THREE.Color();
+    this.stretches.forEach((stretch, n) => {
+      sets.forEach(([geo, mat], k) => {
+        if (k === BRICK) return;
+        const list = k === 0 ? [...lists[n][0], ...lists[n][BRICK]] : lists[n][k];
+        if (!list.length) return;
+        const inst = new THREE.InstancedMesh(geo, mat === m.concrete || mat === m.rust ? plain(mat) : mat, list.length);
+        list.forEach((mx, i) => {
+          inst.setMatrixAt(i, mx);
+          col.setScalar(r.range(0.55, 1.05));
+          if (k === 0 && i >= lists[n][0].length) col.multiply(brick);
+          inst.setColorAt(i, col);
+        });
+        inst.castShadow = geo !== paper;
+        inst.receiveShadow = true;
+        // rods and paper vanish first: they are only a pixel or two from across a street
+        stretch.litter.push({ mesh: inst, fine: k >= 3, cast: inst.castShadow });
+        stretch.group.add(inst);
+      });
+    });
   }
 
   fireLights() {
     const m = this.mats, r = this.rng;
-    const b = new Builder();
     for (const [x, y, z, s] of FIRES) {
+      const b = this.stretch(z).b;
       for (let i = 0; i < 14; i++) b.box(m.char, r.range(0.5, 1.1) * s, 0.1, 0.13, x + r.range(-0.5, 0.5) * s, y - 0.2 + r() * 0.2, z + r.range(-0.5, 0.5) * s, { ry: r() * 3, rz: r.range(-0.5, 0.5) });
-      for (let i = 0; i < 10; i++) b.box(m.ember, 0.12, 0.06, 0.12, x + r.range(-0.55, 0.55) * s, y - 0.22 + r() * 0.12, z + r.range(-0.55, 0.55) * s, { ry: r() * 3 });
+      for (let i = 0; i < 10; i++) b.box(m.ember, 0.12, 0.06, 0.12, x + r.range(-0.55, 0.55) * s, y - 0.22 + r() * 0.12, z + r.range(-0.55, 0.55) * s, { ry: r() * 3, tint: 0xa8a098 });
     }
-    b.build(this.root, { cast: false });
-    this.lightsFire = FIRES.slice(0, 5).map(([x, y, z, s]) => {
-      const l = new THREE.PointLight(0xff6a1e, 30 * s, 18, 1.8);
-      l.position.set(x, y + 1.3, z);
-      l.userData.base = 30 * s;
+    // a fixed handful of lights that move to whichever fires are nearest: adding lights would recompile shaders
+    this.lightsFire = Array.from({ length: FIRE_LIGHTS }, () => {
+      const l = new THREE.PointLight(0xff651a, 20, 18, 1.8);
       this.scene.add(l);
       return l;
     });
+    this.litAt = null;
+    this.placeFireLights({ x: 0, z: 40 });
+  }
+
+  placeFireLights(at) {
+    if (this.litAt !== null && Math.abs(at.z - this.litAt) < 4) return;
+    this.litAt = at.z;
+    const near = [...FIRES].sort((a, b) => Math.hypot(a[0] - at.x, a[2] - at.z) - Math.hypot(b[0] - at.x, b[2] - at.z));
+    this.lightsFire.forEach((l, i) => {
+      const [x, y, z, s] = near[i];
+      l.position.set(x, y + 1.6, z);
+      l.userData.base = 20 * s;
+    });
+  }
+
+  /** Resizes the sun's shadow map; the old one is freed and rebuilt on the next frame. */
+  setShadowSize(size) {
+    const s = this.sun.shadow;
+    if (s.mapSize.x === size) return;
+    s.mapSize.set(size, size);
+    s.normalBias = 0.045 * (2048 / size); // bigger texels need more offset to stay free of acne
+    s.map?.depthTexture?.dispose();
+    s.map?.dispose();
+    s.map = null;
+  }
+
+  /** How many of the fires also cast light. Changing the count recompiles shaders, so only the menu setting does. */
+  setFireLights(count) {
+    this.lightsFire.forEach((l, i) => { l.visible = i < count; });
+  }
+
+  /** Shows as much of each stretch as its distance from the camera at `z` is worth. */
+  cull(z) {
+    const r = this.ranges;
+    for (const s of this.stretches) {
+      const d = this.showAll ? -Infinity : Math.max(s.minZ - z, z - s.maxZ);
+      s.group.visible = d < r.draw;
+      const full = d < r.detail, near = d < r.shadow, litter = d < r.litter;
+      const key = `${full}${near}${litter}`;
+      if (!s.group.visible || key === s.key) continue;
+      s.key = key;
+      s.parts ||= s.group.children.filter((o) => o.isMesh && !o.isInstancedMesh).map((mesh) => ({ mesh, cast: mesh.castShadow, far: mesh.userData.farCount }));
+      for (const { mesh, cast, far } of s.parts) {
+        mesh.castShadow = cast && near;
+        if (far === undefined) continue; // signs stay as they are at any distance
+        // from far off, a few boxes aren't worth a draw call, unless they are light or water
+        mesh.visible = full || far >= FAR_MIN || (far > 0 && !!mesh.material.userData.noShadow);
+        mesh.geometry.setDrawRange(0, full ? Infinity : far);
+      }
+      for (const l of s.litter) {
+        l.mesh.visible = l.fine ? near : litter;
+        l.mesh.castShadow = l.cast && near;
+      }
+    }
   }
 
   update(t, camera) {
     this.sky.position.copy(camera.position);
     this.sky.material.uniforms.time.value = t;
+    this.cull(camera.position.z);
+    this.followSun(camera);
+    this.placeFireLights(camera.position);
     this.quantum.update(t);
+    this.motes.update(t);
     this.lightsFire.forEach((l, i) => {
       l.intensity = l.userData.base * (0.8 + 0.2 * Math.sin(t * 11 + i * 3) + 0.15 * Math.sin(t * 27 + i) + Math.random() * 0.08);
     });
@@ -412,7 +556,7 @@ function flatRing(inner, outer, seg) {
 
 const plainCache = new Map();
 function plain(mat) {
-  if (!plainCache.has(mat)) { const c = mat.clone(); c.vertexColors = false; plainCache.set(mat, c); }
+  if (!plainCache.has(mat)) { const c = mat.clone(); c.vertexColors = false; c.userData = {}; grounded(c); plainCache.set(mat, c); }
   return plainCache.get(mat);
 }
 

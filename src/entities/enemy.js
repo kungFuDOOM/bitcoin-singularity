@@ -9,7 +9,9 @@ export const TYPES = {
   grunt: { hp: 90, radius: 0.45, speed: 3.3, scale: 1, range: 26, near: 7, damage: 8, spread: 0.034, burst: [1, 3], gap: 0.2, rest: [1.1, 2.3], score: 100, boltSpeed: 38 },
   // from wave 3: a grunt that teleports and fires decryption beams
   phase: { hp: 85, radius: 0.45, speed: 3.4, scale: 1, range: 26, near: 7, damage: 8, spread: 0.032, burst: [1, 3], gap: 0.22, rest: [1.2, 2.3], score: 180, boltSpeed: 34 },
-  sentinel: { hp: 620, radius: 0.65, speed: 2.1, scale: 1.42, range: 28, near: 8, damage: 9, spread: 0.042, burst: [5, 8], gap: 0.11, rest: [1.8, 2.8], score: 500, boltSpeed: 34 },
+  sentinel: { hp: 620, radius: 0.65, speed: 2.1, scale: 1.42, range: 28, near: 8, damage: 9, spread: 0.042, burst: [5, 8], gap: 0.11, rest: [1.8, 2.8], score: 500, boltSpeed: 34, heavy: true },
+  // the Warden, mini-boss of waves 5 and 9: an oversized, gold-plated Sentinel
+  elite: { hp: 1150, radius: 0.65, speed: 2.2, scale: 1.85, range: 30, near: 9, damage: 10, spread: 0.04, burst: [6, 9], gap: 0.1, rest: [1.5, 2.4], score: 1500, boltSpeed: 36, heavy: true },
 };
 
 // [x, y, z, radius, part]
@@ -20,6 +22,9 @@ const ZONES = [
 ];
 
 const _c = new THREE.Vector3();
+// scratch vectors for thinking and firing; nothing may keep a reference to one
+const _eye = new THREE.Vector3(), _foe = new THREE.Vector3(), _to = new THREE.Vector3();
+const _muzzle = new THREE.Vector3(), _aim = new THREE.Vector3();
 
 export class Enemy extends Actor {
   constructor(scene, M, type, pos, hpScale = 1) {
@@ -34,7 +39,7 @@ export class Enemy extends Actor {
     this.thinkT = Math.random() * 0.3; this.mode = 'advance'; this.goal = null; this.modeT = 0;
     this.burst = 0; this.shotT = 0; this.restT = rand(0.9, 1.8);
     this.phase = rand(6); this.amount = 0; this.flinch = 0; this.headSnap = 0; this.twist = 0; this.stagger = 0; this.pingT = 0;
-    this.yaw = Math.atan2(-pos.x, -pos.z);
+    this.yaw = 0; // facing south, where the squad comes from
     this.phaseT = rand(1.6, 3.6); this.arrive = 0; this.moteT = rand(1);
     this.sync(0);
   }
@@ -57,13 +62,13 @@ export class Enemy extends Actor {
   }
 
   think(game) {
-    const eye = new THREE.Vector3(this.pos.x, this.pos.y + 1.9 * this.T.scale, this.pos.z);
+    const eye = _eye.set(this.pos.x, this.pos.y + 1.9 * this.T.scale, this.pos.z);
     const foes = [game.player, ...game.teammates].filter((a) => a.alive);
     let best = null, score = Infinity, los = false;
     for (const f of foes) {
       const d = this.pos.distanceTo(f.pos);
-      const v = d < 55 && game.world.collision.visible(eye, f.center());
-      const s = d * (f === game.player ? 0.8 : 1) + (v ? 0 : 30) - (f === this.target ? 4 : 0);
+      const v = d < 55 && game.world.collision.visible(eye, f.center(_foe));
+      const s = d * (f.kind === 'player' ? 0.8 : 1) + (v ? 0 : 30) - (f === this.target ? 4 : 0);
       if (s < score) { score = s; best = f; los = v; }
     }
     this.target = best;
@@ -74,8 +79,8 @@ export class Enemy extends Actor {
     if (!los || dist > this.T.range) { this.mode = 'advance'; this.goal = best.pos; return; }
     if (this.modeT > 0 && this.mode !== 'advance') return;
     this.modeT = rand(1.4, 3.4);
-    if (this.kind !== 'sentinel' && Math.random() < 0.45) {
-      const t = best.center();
+    if (!this.T.heavy && Math.random() < 0.45) {
+      const t = best.center(_foe);
       const options = game.world.coverPoints.filter((c) => {
         const d = c.distanceTo(this.pos), dt = c.distanceTo(best.pos);
         return d < 11 && dt > 7 && dt < this.T.range && !game.world.collision.visible(_c.set(c.x, 0.7, c.z), t)
@@ -87,10 +92,12 @@ export class Enemy extends Actor {
         return;
       }
     }
-    const to = best.pos.clone().sub(this.pos).setY(0).normalize();
+    const to = _to.copy(best.pos).sub(this.pos).setY(0).normalize();
     const side = Math.random() < 0.5 ? -1 : 1;
     const press = dist < this.T.near ? -2.5 : rand(0, 3);
-    const g = this.pos.clone().add(new THREE.Vector3(-to.z * side * rand(2, 4.5) + to.x * press, 0, to.x * side * rand(2, 4.5) + to.z * press));
+    const g = this.pos.clone(); // kept as the goal, so it gets its own vector
+    g.x += -to.z * side * rand(2, 4.5) + to.x * press;
+    g.z += to.x * side * rand(2, 4.5) + to.z * press;
     this.mode = 'strafe';
     this.goal = game.nav.isFree(g.x, g.z) ? g : null;
   }
@@ -104,7 +111,7 @@ export class Enemy extends Actor {
     const speed = this.T.speed * (this.mode === 'strafe' ? 0.7 : this.mode === 'cover' ? 1.25 : 1) * (this.stagger > 0 ? 0.15 : 1);
     this.navigate(game, this.goal, speed, dt, this.mode === 'advance' ? 1.1 : 0.9);
     this.separate(game.enemies, dt);
-    this.separate([game.player], dt);
+    this.separate(game.humans(), dt);
 
     const hs = Math.hypot(this.vel.x, this.vel.z);
     let face = this.yaw;
@@ -125,7 +132,7 @@ export class Enemy extends Actor {
     this.arrive = Math.max(0, this.arrive - dt);
     this.moteT -= dt;
     const drone = this.kind === 'phase';
-    if (this.moteT <= 0 && (drone || (this.kind === 'sentinel' && game.wave >= 3))) {
+    if (this.moteT <= 0 && (drone || (this.T.heavy && game.wave >= 3))) {
       this.moteT = drone ? rand(0.12, 0.3) : rand(0.18, 0.45);
       const s = this.T.scale;
       game.fx.glyph({ x: this.pos.x + rand(-0.55, 0.55) * s, y: this.pos.y + rand(0.3, 2.1) * s, z: this.pos.z + rand(-0.55, 0.55) * s, vy: rand(0.2, 0.7), life: rand(0.35, 0.7), s0: drone ? 0.13 : 0.1, s1: 0.06, a: drone ? 0.8 : 0.45 });
@@ -153,6 +160,7 @@ export class Enemy extends Actor {
     this.arrive = 0.35;
     game.fx.glitch(this.center(), 0.9, 18);
     game.audio.play('glitch', to, 0.9);
+    game.emit('jump', this.id, to);
     this.sync(0);
     return ghost;
   }
@@ -170,12 +178,12 @@ export class Enemy extends Actor {
     this.shotT = this.T.gap; this.burst--;
     this.pingT = 1.8;
     this.model.root.updateMatrixWorld(true);
-    const muzzle = this.model.parts.torso.parent.localToWorld(this.model.muzzle.clone());
-    const aim = t.center();
+    const muzzle = this.model.parts.torso.parent.localToWorld(_muzzle.copy(this.model.muzzle));
+    const aim = t.center(_aim);
     const lead = (muzzle.distanceTo(aim) / this.T.boltSpeed) * rand(0, 0.7);
     aim.addScaledVector(t.vel, lead);
     const dir = aim.sub(muzzle).normalize();
-    const s = this.T.spread * (t === game.player && game.player.sprinting ? 1.6 : 1);
+    const s = this.T.spread * (t.sprinting ? 1.6 : 1);
     dir.x += rand(-s, s); dir.y += rand(-s, s) * 0.7; dir.z += rand(-s, s);
     dir.normalize();
     game.spawnBolt(muzzle, dir, this.T.boltSpeed, this.T.damage, this);
@@ -205,7 +213,7 @@ export class Enemy extends Actor {
 
   /** Flinch, stumble and shed metal where a round lands. */
   react(game, point, dir, head) {
-    const heavy = this.kind === 'sentinel';
+    const heavy = this.T.heavy;
     this.flinch = Math.min(1, this.flinch + (heavy ? 0.3 : 0.8));
     this.twist = Math.random() < 0.5 ? -1 : 1;
     this.stagger = Math.max(this.stagger, heavy ? (head ? 0.1 : 0) : head ? 0.3 : 0.13);
@@ -232,6 +240,6 @@ export class Enemy extends Actor {
     game.corpses.push(new Corpse(this, dir, head, game));
     game.fx.sparks(this.center(), { x: 0, y: 1, z: 0 }, [5, 2, 0.6], 18, 5, 0.08);
     if (this.kind === 'phase') { game.fx.glitch(this.center()); game.audio.play('glitch', this.pos, 0.6); }
-    game.audio.play('collapse', this.pos, this.kind === 'sentinel' ? 1.2 : 0.8);
+    game.audio.play('collapse', this.pos, this.T.heavy ? 1.2 : 0.8);
   }
 }

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { BUILDINGS } from '../world/world.js';
 import { clamp } from '../core/utils.js';
 import { OVERCHARGE } from '../entities/quantum.js';
+import { BOUNDS, CANAL, CANAL_WATER } from '../world/layout.js';
+import { WAVE_COUNT } from '../game/waves.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -9,6 +11,7 @@ const _v = new THREE.Vector3();
 const RIFLE = '<svg class="gun" viewBox="0 0 40 14"><path d="M0 5h9l2-2h8V1h5v2h7v2h9v2h-9v1h-6l1 5h-4l-2-5h-3l-2 4h-4l1-4H9L2 11H0z"/></svg>';
 const HEAD = '<svg class="hs" viewBox="0 0 16 16"><path d="M8 1a6 6 0 0 0-6 6c0 2 1 3.300 2.500 4.200V15h7v-3.800C13 10.300 14 9 14 7a6 6 0 0 0-6-6zM5.500 9a1.600 1.600 0 1 1 0-3.200 1.600 1.600 0 0 1 0 3.200zm5 0a1.600 1.600 0 1 1 0-3.200 1.600 1.600 0 0 1 0 3.200z" fill-rule="evenodd"/></svg>';
 const COLORS = { SATOSHI: '#ffc43a', HODL: '#4aa8ff', 'LASER EYES': '#7fd0ff' };
+const colorOf = (name) => (Object.hasOwn(COLORS, name) ? COLORS[name] : '#4aa8ff');
 
 /** Blood splatter around the screen edges, painted once. */
 function bloodTexture() {
@@ -84,7 +87,7 @@ export class HUD {
   callout(name, text) { if (this.calloutT <= 0) { this.calloutT = 2.5; this.toast(name, text); } }
   /** Kill feed line: killer, weapon, optional headshot, victim. */
   kill(killer, victim, { head = false, ally = false } = {}) {
-    const color = ally ? COLORS[killer] || '#4aa8ff' : '#ffc43a';
+    const color = ally ? colorOf(killer) : '#ffc43a';
     const middle = ally ? '<span class="sep">▸</span>' : `${RIFLE}${head ? HEAD : ''}`;
     this.push('feed', `<b style="color:${color}">${killer}</b>${middle}<em>${victim}</em>`, `entry${ally ? ' ally' : ' mine'}${head ? ' headshot' : ''}`, 4200, 5);
   }
@@ -140,13 +143,13 @@ export class HUD {
     const low = p.ammo <= 8;
     $('ammo').classList.toggle('low', low);
     const empty = p.ammo === 0 && p.reserve === 0;
-    const warn = !p.alive ? '' : p.reloading ? 'RELOADING' : empty ? 'NO AMMO' : low && p.reserve > 0 ? this.prompt.reload : low ? 'LOW AMMO' : '';
+    const warn = !p.alive ? (p.downT > 0 ? `DOWN · BACK IN ${Math.ceil(p.downT)}s` : '') : p.reloading ? 'RELOADING' : empty ? 'NO AMMO' : low && p.reserve > 0 ? this.prompt.reload : low ? 'LOW AMMO' : '';
     this.set('reload-prompt', warn, 'innerHTML');
     $('reload-prompt').className = p.reloading ? 'busy' : warn ? 'flash' : '';
     $('reload-prompt').style.setProperty('--p', p.reloadProgress.toFixed(3));
     this.set('kills', String(game.kills));
     this.set('score', game.score.toLocaleString('en-US'));
-    this.set('wave', game.wave > 5 ? 'FINAL ASSAULT' : game.wave === 0 ? 'STAND BY' : `WAVE ${game.wave} / 5`);
+    this.set('wave', game.wave > WAVE_COUNT ? 'FINAL ASSAULT' : game.wave === 0 ? 'STAND BY' : `WAVE ${game.wave} / ${WAVE_COUNT}`);
 
     const core = game.core;
     this.set('corebar', game.phase === 'core' ? 'block' : 'none', 'display');
@@ -198,6 +201,8 @@ export class HUD {
       return true;
     });
 
+    // online players take over teammate slots, so tags come and go
+    for (const [t, tag] of this.tags) if (!game.teammates.includes(t)) { tag.remove(); this.tags.delete(t); }
     for (const t of game.teammates) {
       let tag = this.tags.get(t);
       if (!tag) {
@@ -213,6 +218,7 @@ export class HUD {
       tag.firstChild.textContent = t.alive ? t.name : `${t.name} · DOWN ${Math.ceil(t.downT)}s`;
       tag.lastChild.firstChild.style.width = `${(t.hp / t.maxHp) * 100}%`;
       tag.classList.toggle('down', !t.alive);
+      tag.classList.toggle('human', !!t.human);
     }
     this.scan(game, dt);
     this.minimap(game);
@@ -253,7 +259,7 @@ export class HUD {
       g.beginPath(); g.moveTo(px - 9, 33); g.lineTo(px + 9, 33); g.lineTo(px, 49); g.fill();
     }
     if (game.core.alive) {
-      const px = clamp(x((Math.atan2(-p.pos.x, p.pos.z) * 180) / Math.PI), 12, W - 12);
+      const px = clamp(x((Math.atan2(game.core.pos.x - p.pos.x, p.pos.z - game.core.pos.z) * 180) / Math.PI), 12, W - 12);
       g.fillStyle = game.core.shielded ? '#4a8dff' : '#ff2a1a';
       g.beginPath(); g.moveTo(px, 34); g.lineTo(px + 8, 42); g.lineTo(px, 50); g.lineTo(px - 8, 42); g.fill();
     }
@@ -285,20 +291,23 @@ export class HUD {
     g.translate(S / 2, S / 2); g.rotate(p.yaw); g.scale(scale, scale); g.translate(-p.pos.x, -p.pos.z);
     g.fillStyle = 'rgba(160,140,120,.42)';
     for (const [x, z, w, d] of BUILDINGS) g.fillRect(x - w / 2, z - d / 2, w, d);
-    g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; g.strokeRect(-49, -49, 98, 98);
+    g.fillStyle = 'rgba(50,120,150,.5)';
+    for (const [a, c] of CANAL_WATER) g.fillRect(a, CANAL.minZ, c - a, CANAL.maxZ - CANAL.minZ);
+    g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; g.strokeRect(BOUNDS.minX, BOUNDS.minZ, BOUNDS.maxX - BOUNDS.minX, BOUNDS.maxZ - BOUNDS.minZ);
     const dot = (x, z, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, z, r, 0, Math.PI * 2); g.fill(); };
-    dot(0, 0, 3.4, game.core.shielded ? '#4a8dff' : '#ff2a1a');
-    dot(0, 0, 1.8, game.core.alive ? '#ff2a1a' : '#444');
+    const { x: cx, z: cz } = game.core.pos;
+    dot(cx, cz, 3.4, game.core.shielded ? '#4a8dff' : '#ff2a1a');
+    dot(cx, cz, 1.8, game.core.alive ? '#ff2a1a' : '#444');
     // machines show when firing or in view; the last stragglers are always marked so nobody has to hunt
     const sweep = game.phase === 'wave' && !game.queue.length && game.enemies.length <= 2;
     for (const e of game.enemies) {
       const a = sweep ? 1 : clamp(e.pingT / 0.6, 0, 1);
       if (a <= 0) continue;
       g.globalAlpha = a;
-      dot(e.pos.x, e.pos.z, e.kind === 'sentinel' ? 2.4 : 1.6, '#ff3526');
+      dot(e.pos.x, e.pos.z, e.kind === 'elite' ? 3 : e.kind === 'sentinel' ? 2.4 : 1.6, '#ff3526');
     }
     g.globalAlpha = 1;
-    for (const t of game.teammates) dot(t.pos.x, t.pos.z, 1.4, t.alive ? (t.name === 'SATOSHI' ? '#ffc43a' : '#4aa8ff') : '#777');
+    for (const t of game.teammates) dot(t.pos.x, t.pos.z, 1.4, t.alive ? (t.def.name === 'SATOSHI' ? '#ffc43a' : '#4aa8ff') : '#777');
     for (const k of game.pickups) {
       const { x, z } = k.mesh.position;
       g.fillStyle = k.type === 'qubit' ? '#5ff0ff' : '#ffd36a';

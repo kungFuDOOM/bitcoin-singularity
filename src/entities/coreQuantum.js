@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { torus } from '../render/builder.js';
 import { CYAN, VIOLET } from '../render/quantumTextures.js';
 import { rand, TAU } from '../core/utils.js';
@@ -25,13 +26,12 @@ export class QuantumHalo {
       const pivot = new THREE.Group(), spin = new THREE.Group();
       pivot.position.copy(center);
       pivot.add(spin);
-      spin.add(new THREE.Mesh(torus(r, 0.032, 6, 120), mat));
-      spin.add(new THREE.Mesh(torus(r + 0.11, 0.008, 4, 120), mat));
-      for (let k = 0; k < 2 + i; k++) {
-        const a = (k / (2 + i)) * TAU, m = new THREE.Mesh(bead, white);
-        m.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
-        spin.add(m);
-      }
+      // the pair of hoops is one mesh and its qubits another: nothing in them moves apart
+      spin.add(new THREE.Mesh(mergeGeometries([torus(r, 0.032, 6, 120), torus(r + 0.11, 0.008, 4, 120)]), mat));
+      spin.add(new THREE.Mesh(mergeGeometries(Array.from({ length: 2 + i }, (_, k) => {
+        const a = (k / (2 + i)) * TAU;
+        return bead.clone().translate(Math.cos(a) * r, Math.sin(a) * r, 0);
+      })), white));
       this.group.add(pivot);
       return { pivot, spin, tiltX, tiltZ, speed };
     });
@@ -39,10 +39,10 @@ export class QuantumHalo {
     // entangled streams: two mirrored strands per pylon, with faint threads tying each pair
     this.ends = [0, 1, 3].map((i) => {
       const a = TAU / 8 + (i * TAU) / 4;
-      return new THREE.Vector3(Math.cos(a) * 3.0, 7.75, Math.sin(a) * 3.0);
+      return new THREE.Vector3(center.x + Math.cos(a) * 3.0, 7.75, center.z + Math.sin(a) * 3.0);
     });
     // the third pylon feeds in low, from its middle joint
-    this.ends[2].set(Math.cos(TAU / 8 + (3 * TAU) / 4) * 4.25, 2.7, Math.sin(TAU / 8 + (3 * TAU) / 4) * 4.25);
+    this.ends[2].set(center.x + Math.cos(TAU / 8 + (3 * TAU) / 4) * 4.25, 2.7, center.z + Math.sin(TAU / 8 + (3 * TAU) / 4) * 4.25);
     const n = this.ends.length * PAIRS * 2;
     const dyn = (count) => new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage);
     const pg = new THREE.BufferGeometry();
@@ -54,15 +54,15 @@ export class QuantumHalo {
     const lg = new THREE.BufferGeometry();
     lg.setAttribute('position', dyn(this.ends.length * PAIRS * 2));
     this.threads = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: new THREE.Color(0.7, 0.8, 1.8), transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }));
-    this.strands = [];
-    for (let s = 0; s < this.ends.length * 2; s++) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', dyn(TRAIL + 1));
-      const c = s % 2 ? VIOLET : CYAN;
-      const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: new THREE.Color(...c).multiplyScalar(0.55), transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }));
-      this.strands.push(line);
-    }
-    for (const o of [this.points, this.threads, ...this.strands]) { o.frustumCulled = false; this.group.add(o); }
+    // every strand in one buffer of segments, told apart by colour
+    const strands = this.ends.length * 2, ends = strands * TRAIL * 2;
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', dyn(ends));
+    const hues = new Float32Array(ends * 3);
+    for (let i = 0; i < ends; i++) hues.set((Math.floor(i / (TRAIL * 2)) % 2 ? VIOLET : CYAN).map((c) => c * 0.55), i * 3);
+    sg.setAttribute('color', new THREE.BufferAttribute(hues, 3));
+    this.strands = new THREE.LineSegments(sg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }));
+    for (const o of [this.points, this.threads, this.strands]) { o.frustumCulled = false; this.group.add(o); }
 
     // interference fringes: two wave sources beating over the surface of the orb
     this.fringeMat = new THREE.ShaderMaterial({
@@ -108,6 +108,7 @@ export class QuantumHalo {
 
   update(dt, t, fx, { shielded, hurt }) {
     const v = _v, pos = this.points.geometry.attributes.position, thread = this.threads.geometry.attributes.position;
+    const strand = this.strands.geometry.attributes.position;
     let n = 0, m = 0;
     for (let s = 0; s < this.ends.length; s++) {
       for (let k = 0; k < PAIRS; k++) {
@@ -119,12 +120,15 @@ export class QuantumHalo {
         }
       }
       for (let side = 0; side < 2; side++) {
-        const attr = this.strands[s * 2 + side].geometry.attributes.position;
-        for (let i = 0; i <= TRAIL; i++) { this.strandPoint(s, side, i / TRAIL, t, v); attr.setXYZ(i, v.x, v.y, v.z); }
-        attr.needsUpdate = true;
+        let at = (s * 2 + side) * TRAIL * 2;
+        for (let i = 0; i <= TRAIL; i++) {
+          this.strandPoint(s, side, i / TRAIL, t, v);
+          if (i > 0) strand.setXYZ(at++, v.x, v.y, v.z);
+          if (i < TRAIL) strand.setXYZ(at++, v.x, v.y, v.z);
+        }
       }
     }
-    pos.needsUpdate = true; thread.needsUpdate = true;
+    pos.needsUpdate = true; thread.needsUpdate = true; strand.needsUpdate = true;
     this.threads.geometry.setDrawRange(0, m);
 
     const rush = shielded ? 1 : 1.8 + hurt * 2;

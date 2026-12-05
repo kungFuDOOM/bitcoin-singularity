@@ -24,9 +24,9 @@ export class Viewmodel {
     this.scene.environment = envMap;
     this.scene.environmentIntensity = 0.7;
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.01, 10);
-    this.scene.add(new THREE.HemisphereLight(0xd8c0c0, 0x4a3828, 1.15));
-    const key = new THREE.DirectionalLight(0xffb676, 2.2); key.position.set(-1.5, 2, 1);
-    const rim = new THREE.DirectionalLight(0x8aa4e0, 1.1); rim.position.set(2, 0.5, -1);
+    this.scene.add(new THREE.HemisphereLight(0xb4c0da, 0x503a28, 1.15));
+    const key = new THREE.DirectionalLight(0xffac66, 2.4); key.position.set(-1.5, 2, 1);
+    const rim = new THREE.DirectionalLight(0x6cb0ec, 1.5); rim.position.set(2, 0.5, -1);
     this.scene.add(key, rim);
 
     const gun = (this.gun = new THREE.Group());
@@ -223,9 +223,9 @@ export class Viewmodel {
   }
 
   /** World-space position that visually matches the muzzle in the main camera. */
-  muzzleWorld(mainCamera, local = this.muzzleLocal) {
+  muzzleWorld(mainCamera, local = this.muzzleLocal, out = new THREE.Vector3()) {
     this.gun.updateMatrixWorld(true);
-    const p = this.gun.localToWorld(local.clone());
+    const p = this.gun.localToWorld(out.copy(local));
     const k = Math.tan((mainCamera.fov * Math.PI) / 360) / Math.tan((this.camera.fov * Math.PI) / 360);
     p.x *= k; p.y *= k;
     return p.applyMatrix4(mainCamera.matrixWorld);

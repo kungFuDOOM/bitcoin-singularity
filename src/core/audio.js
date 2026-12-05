@@ -90,12 +90,13 @@ export class Audio {
     else if (DUCKS[name]) this.onEffect(name, DUCKS[name] * Math.min(1, o.gain.value));
     switch (name) {
       case 'rifle':
-        // crack, body, chest thump, then a tail slapping back off the buildings
-        this.burst(o, { type: 'highpass', f0: 3200, f1: 1800, dur: 0.035, gain: 0.7 });
-        this.burst(o, { f0: 8000, f1: 450, dur: 0.11, gain: 0.95 });
-        this.burst(o, { type: 'bandpass', f0: 1200, f1: 260, dur: 0.24, gain: 0.5 });
-        this.tone(o, { type: 'triangle', f0: 180, f1: 42, dur: 0.12, gain: 1.0 });
-        this.tone(o, { f0: 75, f1: 34, dur: 0.16, gain: 0.6 });
+        // crack, body, chest thump with a sub under it, then a tail slapping back off the buildings
+        this.burst(o, { type: 'highpass', f0: 4800, f1: 2400, dur: 0.022, gain: 1.15 });
+        this.burst(o, { f0: 10000, f1: 500, dur: 0.1, gain: 1.05 });
+        this.burst(o, { type: 'bandpass', f0: 1100, f1: 220, dur: 0.2, gain: 0.65 });
+        this.tone(o, { type: 'triangle', f0: 230, f1: 44, dur: 0.11, gain: 1.15 });
+        this.tone(o, { f0: 110, f1: 38, dur: 0.17, gain: 0.95 });
+        this.tone(o, { f0: 62, f1: 31, dur: 0.14, gain: 0.5 });
         this.burst(o, { f0: 1500, f1: 90, dur: 0.62, gain: 0.2, delay: 0.03 });
         this.burst(o, { type: 'bandpass', f0: 800, f1: 220, dur: 0.3, gain: 0.14, delay: 0.14 });
         break;
@@ -114,10 +115,13 @@ export class Audio {
         break;
       case 'hit': this.tone(o, { type: 'square', f0: 2300, f1: 1700, dur: 0.045, gain: 0.22 }); this.burst(o, { type: 'highpass', f0: 5000, f1: 4000, dur: 0.025, gain: 0.25 }); break;
       case 'headshot':
-        // bright metallic ding
-        this.tone(o, { type: 'triangle', f0: 3350, f1: 3300, dur: 0.22, gain: 0.34 });
-        this.tone(o, { f0: 5020, f1: 4980, dur: 0.18, gain: 0.2 });
-        this.burst(o, { type: 'bandpass', f0: 2100, f1: 900, dur: 0.09, gain: 0.7, q: 3 });
+        // sharp click, then a crack, short bright ring and knock just behind the rifle's transient
+        this.burst(o, { type: 'highpass', f0: 7000, f1: 5000, dur: 0.016, gain: 1.0 });
+        this.tone(o, { type: 'square', f0: 2600, f1: 1500, dur: 0.022, gain: 0.35 });
+        this.burst(o, { type: 'bandpass', f0: 2800, f1: 1300, dur: 0.065, gain: 1.4, q: 2.5, delay: 0.028 });
+        this.tone(o, { type: 'triangle', f0: 3350, f1: 3280, dur: 0.15, gain: 0.48, delay: 0.028 });
+        this.tone(o, { f0: 5020, f1: 4960, dur: 0.11, gain: 0.26, delay: 0.028 });
+        this.tone(o, { type: 'triangle', f0: 560, f1: 180, dur: 0.08, gain: 0.6, delay: 0.028 });
         break;
       case 'kill': this.tone(o, { type: 'triangle', f0: 880, f1: 860, dur: 0.07, gain: 0.35, delay: 0.05 }); this.tone(o, { type: 'triangle', f0: 1320, f1: 1280, dur: 0.14, gain: 0.35, delay: 0.12 }); break;
       case 'collapse':

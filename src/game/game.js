@@ -5,21 +5,20 @@ import { Enemy } from '../entities/enemy.js';
 import { SingularityCore } from '../entities/core.js';
 import { Nav } from '../world/nav.js';
 import { SPAWNS } from '../world/world.js';
-import { AREAS, AREA_RADIUS, AreaMarker, CrateTag } from '../world/areas.js';
+import { AREAS, AREA_RADIUS, CORE_SPAWNS, AreaMarker, CrateTag } from '../world/areas.js';
+import { BOUNDS } from '../world/layout.js';
+import { WAVES, WAVE_COUNT, WAVE_NOTES, musicLevel } from './waves.js';
 import { rbox } from '../render/builder.js';
 import { OVERCHARGE, createQubit, animateQubit } from '../entities/quantum.js';
 import { CYAN, VIOLET } from '../render/quantumTextures.js';
 import { rand, pick, raySphere } from '../core/utils.js';
 
-export const WAVES = [
-  { grunt: 6, sentinel: 0, alive: 5 },
-  { grunt: 9, sentinel: 0, alive: 6 },
-  { grunt: 7, phase: 3, sentinel: 1, alive: 7 },
-  { grunt: 8, phase: 4, sentinel: 2, alive: 8 },
-  { grunt: 8, phase: 5, sentinel: 3, alive: 9 },
-];
-const WAVE_NOTES = ['The Singularity is decrypting Bitcoin', 'Qubit relays are feeding the core', 'Phase Drones detected', 'Entangled swarm — Sentinels shimmering', 'Quantum decryption surging'];
-const NAMES = { grunt: 'Grunt', phase: 'Phase Drone', sentinel: 'Sentinel' };
+export { WAVES };
+const NAMES = { grunt: 'Grunt', phase: 'Phase Drone', sentinel: 'Sentinel', elite: 'Warden' };
+/** Machines get this much tougher with every wave. */
+const HP_PER_WAVE = 0.025;
+/** Seconds a downed player waits online before coming back (the same as a teammate). */
+export const REVIVE = 18;
 /** Seconds between waves: time to run to the next area and grab ammo. */
 export const BREAK = 18;
 
@@ -31,16 +30,28 @@ export const DECRYPT = {
   start: 12,
   intermission: 0.08,
   breakScale: 7 / BREAK, // a break between waves adds as much in total as a 7 s one at the rate above
-  wave: [0.19, 0.019], // base %/s, plus per living machine
+  wave: [0.125, 0.0125], // base %/s, plus per living machine; eased for a ten-wave match
   core: [0.22, 0.008],
-  kill: { grunt: 0.3, phase: 0.5, sentinel: 1.5 },
-  waveClear: 2,
+  kill: { grunt: 0.3, phase: 0.5, sentinel: 1.5, elite: 3 },
+  waveClear: 3,
   coreDamage: 20, // total pushed back by chewing through the whole core
   warnings: [[50, 'SATOSHI', 'Decryption past 50%. Keep dropping them!'], [75, 'HODL', '75% decrypted! Stop that core!'], [90, 'LASER EYES', 'It\'s about to crack Bitcoin! MOVE!']],
 };
 
+// scratch vectors for per-frame and per-shot paths; nothing may keep a reference to one
+const _eye = new THREE.Vector3(), _dir = new THREE.Vector3(), _to = new THREE.Vector3(), _center = new THREE.Vector3();
+const _muzzle = new THREE.Vector3(), _start = new THREE.Vector3(), _eject = new THREE.Vector3(), _vel = new THREE.Vector3();
+const _back = new THREE.Vector3(), _point = new THREE.Vector3(), _look = new THREE.Vector3();
+const _tail = new THREE.Vector3(), _head = new THREE.Vector3(), _jitter = new THREE.Vector3();
+const EJECT_AT = new THREE.Vector3(0.05, 0.01, -0.05);
+const jitter = (v) => v.add(_jitter.set(rand(-0.09, 0.09), rand(-0.09, 0.09), rand(-0.09, 0.09)));
+
 export class Game {
   rumble() {} // replaced by the input layer when a controller is in use
+  /** Online play (src/net/): `net` is set while hosting, `mirror` while this is a guest's copy. Both stay empty solo. */
+  net = null;
+  mirror = null;
+  match = 0;
 
   constructor({ scene, camera, world, fx, audio, music, hud, viewmodel, materials }) {
     Object.assign(this, { scene, camera, world, fx, audio, music, hud, viewmodel, M: materials });
@@ -70,7 +81,23 @@ export class Game {
     this.reset();
   }
 
+  /** The human players: only the local one solo; online guests sit in teammate slots. */
+  humans() { return [this.player, ...this.teammates.filter((t) => t.kind === 'player' && t !== this.player)]; }
+
+  /** Whom the AI squad follows: the local player, or another human while they are down. */
+  get leader() { return this.player.alive ? this.player : this.humans().find((h) => h.alive) || this.player; }
+
+  /** HUD and sound feedback for one human: this screen's, or relayed to an online guest. */
+  hudFor(who) { return who === this.player ? this.hud : who.feed.hud; }
+  audioFor(who) { return who === this.player ? this.audio : who.feed.audio; }
+  rumbleFor(who, strong, weak, ms) { if (who === this.player) this.rumble(strong, weak, ms); }
+
+  /** Tells online guests about something that happened. */
+  emit(...event) { this.net?.event(event); }
+
   reset() {
+    this.onReset?.(); // the mission being thrown away is recorded first (player stats)
+    this.match++;
     this.clearMachines();
     for (const b of this.bolts) this.scene.remove(b.mesh);
     for (const p of this.pickups) this.scene.remove(p.mesh);
@@ -107,10 +134,14 @@ export class Game {
     for (let i = 0; i < phased; i++) this.queue.splice(1 + Math.floor((i * this.queue.length) / phased), 0, 'phase');
     const regular = this.queue.length;
     for (let i = 0; i < w.sentinel; i++) this.queue.splice(Math.floor(regular * (0.4 + (0.5 * i) / w.sentinel)) + i, 0, 'sentinel');
+    // the Warden walks in once the wave is under way
+    for (let i = 0; i < (w.elite || 0); i++) this.queue.splice(Math.floor(this.queue.length * 0.35), 0, 'elite');
     this.spawnT = 0.2;
     this.hud.banner(`WAVE ${n}`, WAVE_NOTES[n - 1]);
     this.audio.play('wave');
-    this.music.waveStart(n);
+    this.music.waveStart(musicLevel(n));
+    this.emit('wave', n);
+    if (w.elite) this.hud.toast('LASER EYES', 'A Warden is coming. Focus fire!', true);
     if (n === 3) {
       this.dropQubit(this.spotAhead(7), 45);
       this.audio.play('qdrop');
@@ -119,11 +150,12 @@ export class Game {
   }
 
   startCorePhase() {
-    this.wave = WAVES.length + 1;
+    this.wave = WAVE_COUNT + 1;
     this.phase = 'core';
     this.core.shielded = false;
     this.queue = []; this.spawnT = 3;
-    this.player.reserve = 270;
+    for (const h of this.humans()) h.reserve = 270;
+    this.emit('stage', 'core');
     this.hud.banner('QUANTUM SHIELD DOWN', 'Destroy the core');
     this.hud.objective('QUANTUM SHIELD DOWN — DESTROY THE CORE');
     this.hud.toast('SATOSHI', 'The shield\'s down! Light up that quantum core!');
@@ -140,7 +172,7 @@ export class Game {
 
   /** Look-speed multiplier for sticks: slows slightly while the crosshair is over a visible machine. */
   aimFriction() {
-    const p = this.player, eye = p.eyePos(), dir = p.forward(), to = new THREE.Vector3();
+    const p = this.player, eye = p.eyePos(_eye), dir = p.forward(_dir), to = _to;
     let k = 1;
     for (const e of this.enemies) {
       const s = e.T.scale;
@@ -148,7 +180,7 @@ export class Game {
       const d = to.length();
       if (d > 45 || d < 0.5) continue;
       const off = Math.acos(Math.min(1, to.dot(dir) / d)), size = Math.atan2(0.75 * s, d);
-      if (off > size * 1.6 || !this.world.collision.visible(eye, e.center())) continue;
+      if (off > size * 1.6 || !this.world.collision.visible(eye, e.center(_center))) continue;
       k = Math.min(k, 0.58 + 0.42 * Math.max(0, Math.min(1, (off - size * 0.6) / size)));
     }
     return k;
@@ -159,25 +191,55 @@ export class Game {
     this.core.reset();
     this.removePickups((k) => k.type === 'qubit');
     if (this.decrypt >= 100) { this.decrypt = DECRYPT.start; this.warned = 0; }
-    this.reached = false;
-    if (n > WAVES.length) this.startCorePhase();
-    else this.startWave(Math.max(1, n | 0));
+    for (const b of this.bolts) this.scene.remove(b.mesh);
+    this.bolts.length = 0;
+    const wave = Math.max(1, Math.min(WAVE_COUNT + 1, n | 0));
+    this.teleport(AREAS[Math.min(wave, WAVE_COUNT) - 1]);
+    if (wave > WAVE_COUNT) this.startCorePhase();
+    else this.startWave(wave);
+  }
+
+  /** Stands the whole squad in a district, facing north up the route (debug and test hooks). */
+  teleport(area) {
+    const [x, z] = area.at;
+    const put = (a, dx, dz) => {
+      a.pos.set(x + dx, 0, z + dz); a.vel.set(0, 0, 0); a.vy = 0; a.path = [];
+      this.world.collision.resolve(a.pos, a.radius);
+    };
+    this.humans().forEach((h, i) => {
+      put(h, i * 1.4, 4);
+      h.yaw = 0; h.pitch = 0.04;
+      if (h !== this.player) h.respawns++; // tells an online guest this was a teleport
+    });
+    this.teammates.forEach((t, i) => {
+      if (t.kind === 'player') return;
+      put(t, [-3, 3.2, 4.2][i], [2, 3.5, 1][i]);
+      t.model.root.position.copy(t.pos);
+    });
+    this.reached = true;
   }
 
   spawnEnemy(type, at) {
     if (!at) {
-      const p = this.player.pos;
-      const gap = ([x, z]) => Math.hypot(x - p.x, z - p.z);
+      const near = this.humans().filter((h) => h.alive);
+      if (!near.length) near.push(this.player);
+      const gap = ([x, z]) => Math.min(...near.map((h) => Math.hypot(x - h.pos.x, z - h.pos.z)));
       const clear = (s) => gap(s) > 24;
-      // waves arrive from the spawn points round their area; the core calls in from everywhere
-      let pool = this.phase === 'wave' ? AREAS[this.wave - 1].spawns.filter(clear) : [];
-      if (!pool.length) pool = SPAWNS.filter(clear);
+      // waves arrive from the spawn points round their area; the core calls in from round its arena
+      const area = this.phase === 'wave' ? AREAS[this.wave - 1] : null;
+      let pool = (area ? area.spawns : this.phase === 'core' ? CORE_SPAWNS : SPAWNS).filter(clear);
+      if (!pool.length) {
+        // somewhere else that is allowed, but never from the far end of the map
+        const from = area ? area.at : [near[0].pos.x, near[0].pos.z];
+        pool = SPAWNS.filter((s) => clear(s) && Math.hypot(s[0] - from[0], s[1] - from[1]) < 70);
+      }
       const spot = pool.length ? pick(pool) : SPAWNS.reduce((a, b) => (gap(b) > gap(a) ? b : a));
       at = new THREE.Vector3(spot[0] + rand(-1.2, 1.2), 0, spot[1] + rand(-1.2, 1.2));
       // the scatter must not carry a machine back inside the safe distance
-      if (Math.hypot(at.x - p.x, at.z - p.z) <= 24) at.set(spot[0], 0, spot[1]);
+      if (gap([at.x, at.z]) <= 24) at.set(spot[0], 0, spot[1]);
     }
-    const e = new Enemy(this.scene, this.M, type, at, 1 + Math.max(0, this.wave - 1) * 0.04);
+    const toughness = 1 + Math.max(0, this.wave - 1) * HP_PER_WAVE;
+    const e = new Enemy(this.scene, this.M, type, at, toughness * (type === 'elite' ? WAVES[this.wave - 1]?.eliteHp || 1 : 1));
     this.world.collision.resolve(e.pos, e.radius);
     this.enemies.push(e);
     const c = e.center();
@@ -187,60 +249,58 @@ export class Game {
     return e;
   }
 
-  playerShot(origin, dir) {
+  /** A human's hitscan. Only the world, machines and the core stop it: it passes through teammates. */
+  playerShot(origin, dir, who = this.player) {
+    const local = who === this.player;
+    const hud = this.hudFor(who), audio = this.audioFor(who);
     const wall = this.world.collision.raycast(origin, dir, 160);
     let t = wall?.t ?? 160, enemy = null, part = null, core = null;
+    // for an online guest, test against where the machines were on their screen
+    const restore = local ? null : this.net?.rewind(who);
     for (const e of this.enemies) {
       const h = e.hitTest(origin, dir);
       if (h && h.t < t) { t = h.t; enemy = e; part = h.part; }
     }
+    restore?.();
     if (this.core.alive) {
       const r = this.core.shielded ? this.core.shieldRadius : this.core.hitRadius;
       const ct = raySphere(origin, dir, this.core.aimPoint, r);
       if (ct < t) { t = ct; core = this.core; enemy = null; }
     }
     const end = origin.clone().addScaledVector(dir, t);
-    const charged = this.player.overcharged, boost = charged ? OVERCHARGE.damage : 1;
-    this.viewmodel.fire();
-    const muzzle = this.viewmodel.muzzleWorld(this.camera);
-    const start = muzzle.clone().addScaledVector(dir, 0.6);
-    if (charged) {
-      this.zapFlip = !this.zapFlip;
-      this.fx.tracer(start, end, this.zapFlip ? 0x35d6ff : 0xa050ff, 0.017, 0.11);
-      this.fx.sparks(end, dir.clone().negate(), this.zapFlip ? CYAN : VIOLET, 5, 4, 0.08);
-      this.audio.play('zap', null, 0.7);
-    } else this.fx.tracer(start, end, 0xffc266, 0.007, 0.06);
-    this.muzzleLight.color.set(charged ? 0x6aa0ff : 0xffa850);
-    this.muzzleLight.position.copy(origin).addScaledVector(dir, 1.1);
-    this.muzzleT = 0.055;
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
-    const eject = this.viewmodel.muzzleWorld(this.camera, new THREE.Vector3(0.05, 0.01, -0.05));
-    this.fx.shell(eject, right.multiplyScalar(rand(1.6, 2.4)).add(new THREE.Vector3(0, rand(1, 1.8), 0)).add(this.player.vel));
-    this.audio.play('rifle', null, 0.6);
-    this.rumble(0.12, 0.35, 70);
+    const charged = who.overcharged, boost = charged ? OVERCHARGE.damage : 1;
+    if (local) this.ownShotEffects(origin, dir, end, charged);
+    else this.shotEffects(who, origin.clone().addScaledVector(dir, 0.9).setY(origin.y - 0.45), end, charged);
+
+    if (this.mirror) { // a guest's own shot is only for show: the host decides what it hit
+      if (!enemy && !core && wall) this.fx.impact(wall);
+      return;
+    }
+    if (this.net) this.net.shot(who, end, charged, !enemy && !core && wall);
 
     if (enemy) {
       const head = part === 'head';
       const dmg = Math.round((head ? 56 : part === 'limb' ? 19 : 25) * boost * rand(0.92, 1.08));
-      this.hud.damageNumber(end, dmg, head);
-      const killed = this.damageEnemy(enemy, dmg, { point: end, dir, head, source: this.player });
-      this.hud.hitmarker(killed, head);
-      this.audio.play(head ? 'headshot' : 'hit');
-      if (killed) this.audio.play('kill');
-      this.rumble(killed ? 0.5 : 0.2, head ? 0.8 : 0.4, killed ? 160 : 80);
+      hud.damageNumber(end, dmg, head);
+      const killed = this.damageEnemy(enemy, dmg, { point: end, dir, head, source: who });
+      hud.hitmarker(killed, head);
+      audio.play(head ? 'headshot' : 'hit');
+      if (killed) audio.play('kill');
+      this.rumbleFor(who, killed ? 0.5 : 0.2, head ? 0.8 : 0.4, killed ? 160 : 80);
     } else if (core) {
       if (core.shielded) {
         core.shieldFlash = 1;
         this.fx.sparks(end, dir.clone().negate(), [0.6, 1.8, 5], 8, 4, 0.08);
         this.audio.play('shield', end, 0.8);
+        this.emit('shield', end, dir);
         if (!this.shieldHint) { this.shieldHint = true; this.hud.toast('LASER EYES', 'Core\'s shielded! Clear the waves first.'); }
       } else {
         const dmg = Math.round(24 * boost);
-        this.hud.damageNumber(end, dmg, false);
-        this.hud.hitmarker(false, false);
-        this.damageCore(dmg, end, this.player);
-        this.audio.play('hit');
-        this.music.duck(0.12);
+        hud.damageNumber(end, dmg, false);
+        hud.hitmarker(false, false);
+        this.damageCore(dmg, end, who);
+        audio.play('hit');
+        if (local) this.music.duck(0.12);
       }
     } else if (wall) {
       this.fx.impact(wall);
@@ -248,29 +308,62 @@ export class Game {
     }
   }
 
+  /** Muzzle flash, tracer, casing and report of the local player's rifle. */
+  ownShotEffects(origin, dir, end, charged) {
+    this.viewmodel.fire();
+    const muzzle = this.viewmodel.muzzleWorld(this.camera, undefined, _muzzle);
+    const start = _start.copy(muzzle).addScaledVector(dir, 0.6);
+    if (charged) {
+      this.zapFlip = !this.zapFlip;
+      this.fx.tracer(start, end, this.zapFlip ? 0x35d6ff : 0xa050ff, 0.017, 0.11);
+      this.fx.sparks(end, _back.copy(dir).negate(), this.zapFlip ? CYAN : VIOLET, 5, 4, 0.08);
+      this.audio.play('zap', null, 0.7);
+    } else this.fx.tracer(start, end, 0xffc266, 0.007, 0.06);
+    this.muzzleLight.color.set(charged ? 0x6aa0ff : 0xffa850);
+    this.muzzleLight.position.copy(origin).addScaledVector(dir, 1.1);
+    this.muzzleT = 0.055;
+    const eject = this.viewmodel.muzzleWorld(this.camera, EJECT_AT, _eject);
+    const toss = _vel.set(1, 0, 0).applyQuaternion(this.camera.quaternion).multiplyScalar(rand(1.6, 2.4));
+    toss.y += rand(1, 1.8);
+    this.fx.shell(eject, toss.add(this.player.vel));
+    this.audio.play('rifle', null, 0.6);
+    this.rumble(0.12, 0.35, 70);
+  }
+
+  /** Someone else's rifle, seen from outside. */
+  shotEffects(who, start, end, charged) {
+    this.fx.tracer(start, end, charged ? 0x35d6ff : who.def?.tracer || 0xffc266, charged ? 0.017 : 0.014, 0.08);
+    this.fx.flash(start, charged ? [1, 2.6, 5] : [4, 2.2, 0.6], 0.42, 0.06);
+    this.audio.play('rifle_far', who.pos, 0.45);
+  }
+
   damageEnemy(e, amount, { point, dir, head = false, source }) {
     if (!e.alive) return false;
     e.hp -= amount;
     e.react(this, point, dir, head);
     this.audio.play('clank', e.pos, 0.55);
+    this.emit('react', e.id, point, dir, head);
     if (e.alive) return false;
     e.hp = 0;
     e.die(this, dir, head);
-    const mine = source === this.player;
+    this.emit('die', e.id, dir, head);
+    const mine = source === this.player, human = source.kind === 'player';
     const name = NAMES[e.kind];
     this.pushDecryption(DECRYPT.kill[e.kind]);
     this.hud.kill(mine ? 'You' : source.name, name, { head, ally: !mine });
-    if (mine) {
+    this.net?.kill(source, name, head);
+    if (human) {
+      source.tally.kills++;
       const points = e.T.score + (head ? 50 : 0);
       this.kills++;
       this.score += points;
       if (head) this.headshots++;
-      this.hud.popup(points, head ? 'HEADSHOT' : e.kind === 'grunt' ? '' : `${name.toUpperCase()} DOWN`);
+      this.hudFor(source).popup(points, head ? 'HEADSHOT' : e.kind === 'grunt' ? '' : `${name.toUpperCase()} DOWN`);
     } else {
       this.score += Math.round(e.T.score * 0.25);
       if (Math.random() < 0.25) this.hud.callout(source.name, pick(['Got one!', 'Scrap metal!', 'To the moon!', 'Few understand.']));
     }
-    if (e.kind === 'sentinel' || Math.random() < 0.42) this.dropAmmo(e.pos);
+    if (e.T.heavy || Math.random() < 0.42) this.dropAmmo(e.pos);
     if (this.phase !== 'victory' && Math.random() < OVERCHARGE.dropChance) this.dropQubit(new THREE.Vector3(e.pos.x + 0.7, e.pos.y, e.pos.z));
     return true;
   }
@@ -278,13 +371,14 @@ export class Game {
   damageCore(amount, point, source) {
     const c = this.core;
     if (!c.vulnerable || this.phase === 'cracked' || this.phase === 'defeat') return;
-    const before = c.hp;
-    c.hp = Math.max(0, c.hp - amount * (source === this.player ? 1 : 0.6));
+    const before = c.hp, human = source.kind === 'player';
+    c.hp = Math.max(0, c.hp - amount * (human ? 1 : 0.6));
     this.pushDecryption(((before - c.hp) / c.maxHp) * DECRYPT.coreDamage);
     c.hitFlash = 1;
-    this.score += source === this.player ? 5 : 0;
+    this.score += human ? 5 : 0;
     const n = point.clone().sub(c.aimPoint).normalize();
     this.fx.sparks(point, n, [5, 1.2, 0.4], 7, 7, 0.1);
+    this.emit('core', point);
     if (before > c.maxHp / 2 && c.hp <= c.maxHp / 2) this.hud.toast('HODL', 'Core at half! Keep pushing!');
     if (c.hp <= 0) this.winSequence();
   }
@@ -295,7 +389,12 @@ export class Game {
     this.score += 5000;
     this.core.destroy();
     this.music.win();
-    for (const e of this.enemies) { e.hp = 0; e.die(this, new THREE.Vector3(e.pos.x, 0, e.pos.z).normalize()); }
+    this.emit('stage', 'victory');
+    for (const e of this.enemies) {
+      const away = new THREE.Vector3(e.pos.x - this.core.pos.x, 0, e.pos.z - this.core.pos.z).normalize();
+      e.hp = 0; e.die(this, away);
+      this.emit('die', e.id, away, false);
+    }
     this.enemies.length = 0;
     for (const b of this.bolts) this.scene.remove(b.mesh);
     this.bolts.length = 0;
@@ -310,32 +409,35 @@ export class Game {
     const mesh = new THREE.Mesh(beam ? this.beamGeo : this.boltGeo, beam ? this.beamMat : this.boltMat);
     if (beam) mesh.add(new THREE.Mesh(this.beamShellGeo, this.beamShellMat));
     mesh.position.copy(pos);
-    mesh.lookAt(pos.clone().add(dir));
+    mesh.lookAt(_look.copy(pos).add(dir));
     this.scene.add(mesh);
     this.bolts.push({ mesh, dir: dir.clone(), speed, damage, source: owner.pos.clone(), life: 2.5, beam, codeT: 0 });
     this.fx.flash(pos, beam ? [0.8, 2.4, 4.5] : [5, 0.4, 0.2], 0.55, 0.09);
     this.audio.play(beam ? 'decrypt' : 'laser', pos, 0.65);
+    this.emit('bolt', pos, dir, speed, beam);
   }
 
   updateBolts(dt) {
-    const p = this.player;
+    const p = this.player, targets = [p, ...this.teammates];
     this.bolts = this.bolts.filter((b) => {
       const step = b.speed * dt, o = b.mesh.position;
       const wall = this.world.collision.raycast(o, b.dir, step);
       let t = wall?.t ?? step, victim = null;
-      for (const a of [p, ...this.teammates]) {
+      for (const a of targets) {
         if (!a.alive) continue;
-        const c = a.center();
-        let h = raySphere(o, b.dir, c, a === p ? 0.46 : 0.52);
+        const c = a.center(_center);
+        let h = raySphere(o, b.dir, c, a.kind === 'player' ? 0.46 : 0.52);
         c.y -= 0.55;
         h = Math.min(h, raySphere(o, b.dir, c, 0.3));
         if (h <= t) { t = h; victim = a; }
       }
       b.life -= dt;
       if (victim) {
-        const point = o.clone().addScaledVector(b.dir, t);
-        if (victim === p) this.hurtPlayer(b.damage, b.source);
-        else { victim.damage(this, b.damage); this.fx.sparks(point, b.dir.clone().negate(), [5, 2, 0.4], 8, 4, 0.08); }
+        const point = _point.copy(o).addScaledVector(b.dir, t);
+        if (victim !== p) this.fx.sparks(point, _back.copy(b.dir).negate(), [5, 2, 0.4], 8, 4, 0.08);
+        if (this.mirror) { /* the host decides who was hurt */ }
+        else if (victim.kind === 'player') this.hurtPlayer(b.damage, b.source, victim);
+        else victim.damage(this, b.damage);
         if (b.beam) for (let i = 0; i < 6; i++) this.fx.glyph({ x: point.x, y: point.y, z: point.z, vx: rand(-1.5, 1.5), vy: rand(-0.5, 1.5), vz: rand(-1.5, 1.5), drag: 3, life: 0.45 });
       } else if (wall) {
         this.fx.sparks(wall.point, wall.normal, b.beam ? CYAN : [5, 0.5, 0.2], 9, 4, 0.08);
@@ -356,9 +458,8 @@ export class Game {
   /** Glitching filament and a wake of code behind a Phase Drone's decryption beam. */
   beamTrail(b, dt, step) {
     const o = b.mesh.position;
-    const jitter = () => new THREE.Vector3(rand(-0.09, 0.09), rand(-0.09, 0.09), rand(-0.09, 0.09));
-    const tail = o.clone().addScaledVector(b.dir, -Math.max(0.7, step * 1.4)).add(jitter());
-    this.fx.tracer(tail, o.clone().add(jitter()), Math.random() < 0.5 ? 0x30e0ff : 0x9a48ff, 0.016, 0.14);
+    const tail = jitter(_tail.copy(o).addScaledVector(b.dir, -Math.max(0.7, step * 1.4)));
+    this.fx.tracer(tail, jitter(_head.copy(o)),Math.random() < 0.5 ? 0x30e0ff : 0x9a48ff, 0.016, 0.14);
     b.mesh.scale.x = b.mesh.scale.y = rand(0.65, 1.45);
     this.fx.glow.emit({ x: o.x, y: o.y, z: o.z, life: 0.07, s0: 0.45, s1: 0.15, a: 0.75, r: 0.4, g: 1.6, b: 4 });
     b.codeT -= dt;
@@ -368,17 +469,52 @@ export class Game {
     }
   }
 
-  hurtPlayer(amount, from) {
-    const p = this.player;
+  hurtPlayer(amount, from, p = this.player) {
     if (!p.alive || this.phase === 'victory' || this.phase === 'cracked') return;
-    this.hud.hurt(from);
-    this.audio.play('hurt');
-    this.rumble(0.7, 0.4, 180);
+    this.hudFor(p).hurt(from);
+    this.audioFor(p).play('hurt');
+    this.rumbleFor(p, 0.7, 0.4, 180);
     p.shake = Math.min(1, p.shake + 0.45);
     if (p.god) return;
     p.hp = Math.max(0, p.hp - amount);
     p.sinceHit = 0;
-    if (!p.alive) { this.phase = 'defeat'; this.endT = 1.8; this.audio.play('lose'); this.music.lose('death'); }
+    if (!p.alive) this.humanDown(p);
+  }
+
+  /** Solo, going down ends the match. Online it only does once every human is down. */
+  humanDown(p) {
+    if (this.checkSquadDown()) return;
+    p.downT = REVIVE;
+    this.hud.toast(p.name, 'is down!', true);
+  }
+
+  checkSquadDown() {
+    if (this.humans().some((h) => h.alive) || ['victory', 'defeat', 'cracked'].includes(this.phase)) return false;
+    this.phase = 'defeat'; this.endT = 1.8; this.audio.play('lose'); this.music.lose('death');
+    this.emit('stage', 'defeat');
+    return true;
+  }
+
+  /** Brings a downed online player back beside someone still standing. */
+  reviveHuman(p) {
+    const base = (this.humans().find((h) => h !== p && h.alive) || p).pos;
+    const j = this.nav.nearestFree(base.x + rand(-3, 3), base.z + rand(2, 4));
+    const at = this.nav.cellCenter(j);
+    p.pos.set(at.x, 0, at.z); p.vel.set(0, 0, 0); p.vy = 0;
+    p.hp = p.maxHp; p.downT = 0; p.deadT = 0; p.sinceHit = 99;
+    p.ammo = p.magSize; p.reloadT = 0; p.reserve = Math.max(p.reserve, 90);
+    p.respawns = (p.respawns || 0) + 1; // tells an online guest this was a teleport
+    this.fx.flash(p.center(), [3, 1.7, 0.3], 2.4, 0.4);
+    this.emit('revive', p.center());
+  }
+
+  updateDowned(dt) {
+    if (['victory', 'defeat', 'cracked'].includes(this.phase)) return;
+    for (const h of this.humans()) {
+      if (h.alive || !(h.downT > 0)) continue;
+      h.downT -= dt;
+      if (h.downT <= 0) this.reviveHuman(h);
+    }
   }
 
   dropAmmo(pos, life = 30) {
@@ -402,19 +538,21 @@ export class Game {
       mesh.add(this.crateTag.create());
     }
     this.music.intermission();
+    this.emit('stage', 'break');
     this.hud.banner('WAVE CLEARED', `NEXT: ${next.name} — ammo and health restored`);
   }
 
   /** A walkable, visible point in front of the player. */
   spotAhead(distance) {
-    const p = this.player, eye = p.eyePos();
+    const p = this.leader, eye = p.eyePos();
     for (let d = distance; d >= 2.5; d -= 0.75) {
       for (const turn of [0, 0.35, -0.35, 0.8, -0.8, 1.6, -1.6, Math.PI]) {
         const x = p.pos.x - Math.sin(p.yaw + turn) * d, z = p.pos.z - Math.cos(p.yaw + turn) * d;
-        if (Math.abs(x) < 47 && Math.abs(z) < 47 && this.nav.isFree(x, z) && this.world.collision.visible(eye, new THREE.Vector3(x, 0.9, z))) return new THREE.Vector3(x, 0, z);
+        const inside = x > BOUNDS.minX + 2 && x < BOUNDS.maxX - 2 && z > BOUNDS.minZ + 2 && z < BOUNDS.maxZ - 2;
+        if (inside && this.nav.isFree(x, z) && this.world.collision.visible(eye, new THREE.Vector3(x, 0.9, z))) return new THREE.Vector3(x, 0, z);
       }
     }
-    return this.nav.cellCenter(this.nav.nearestFree(this.nav.cell(p.pos.x), this.nav.cell(p.pos.z - 3)));
+    return this.nav.cellCenter(this.nav.nearestFree(p.pos.x, p.pos.z - 3));
   }
 
   dropQubit(pos, life = 25) {
@@ -430,13 +568,12 @@ export class Game {
     return k;
   }
 
-  setOvercharge(on = true) {
-    const p = this.player;
+  setOvercharge(on = true, p = this.player) {
     p.overT = on ? OVERCHARGE.time : 0;
     if (!on) return;
-    this.audio.play('overcharge');
-    this.rumble(0.5, 0.8, 260);
-    this.hud.popup('×1.6', 'QUANTUM OVERCHARGE', 'quantum');
+    this.audioFor(p).play('overcharge');
+    this.rumbleFor(p, 0.5, 0.8, 260);
+    this.hudFor(p).popup('×1.6', 'QUANTUM OVERCHARGE', 'quantum');
   }
 
   removePickups(match) {
@@ -448,19 +585,23 @@ export class Game {
   }
 
   updatePickups(dt) {
-    const p = this.player;
+    const p = this.player, humans = this.humans();
     let lit = null;
     this.pickups = this.pickups.filter((k) => {
       k.life -= dt;
-      const reach = Math.hypot(k.mesh.position.x - p.pos.x, k.mesh.position.z - p.pos.z);
+      const gap = (h) => Math.hypot(k.mesh.position.x - h.pos.x, k.mesh.position.z - h.pos.z);
+      const reach = gap(p);
       if (k.type === 'qubit') {
-        // only the player can absorb a qubit
+        // only a human can absorb a qubit
         animateQubit(k.q, this.time + k.mesh.position.x, 0.85);
         k.mesh.visible = k.life > 5 || Math.sin(k.life * 18) > -0.4;
         if (Math.random() < dt * 7) this.fx.glyph({ x: k.mesh.position.x + rand(-0.4, 0.4), y: k.mesh.position.y + rand(0.2, 0.9), z: k.mesh.position.z + rand(-0.4, 0.4), vy: rand(0.4, 0.9), life: 0.8, s0: 0.11, s1: 0.06 });
-        if (reach < 1.4 && p.alive) {
-          this.fx.glitch(k.mesh.position.clone().setY(k.mesh.position.y + 0.8), 0.7, 16);
-          this.setOvercharge(true);
+        const taker = humans.find((h) => h.alive && gap(h) < 1.4);
+        if (taker) {
+          const at = k.mesh.position.clone().setY(k.mesh.position.y + 0.8);
+          this.fx.glitch(at, 0.7, 16);
+          this.emit('qget', at);
+          this.setOvercharge(true, taker);
         } else if (k.life > 0) {
           if (!lit || reach < lit.reach) lit = { k, reach };
           return true;
@@ -470,18 +611,22 @@ export class Game {
       }
       k.mesh.rotation.y += dt * 2;
       k.mesh.position.y = 0.5 + Math.sin(this.time * 3 + k.life) * 0.1;
-      const near = reach < 1.3 && p.alive && p.reserve < 270;
-      if (near) {
-        p.reserve = Math.min(270, p.reserve + 60);
-        this.audio.play('pickup');
-        this.hud.popup('+60', 'AMMO', 'ammo');
+      const taker = humans.find((h) => h.alive && h.reserve < 270 && gap(h) < 1.3);
+      if (taker) {
+        taker.reserve = Math.min(270, taker.reserve + 60);
+        this.audioFor(taker).play('pickup');
+        this.hudFor(taker).popup('+60', 'AMMO', 'ammo');
       }
-      if (near || k.life <= 0) { this.scene.remove(k.mesh); return false; }
+      if (taker || k.life <= 0) { this.scene.remove(k.mesh); return false; }
       return true;
     });
-    // one shared light follows the nearest qubit; adding lights mid-game would recompile shaders
-    this.qubitLight.intensity = lit ? 14 + Math.sin(this.time * 9) * 3 : 0;
-    if (lit) this.qubitLight.position.copy(lit.k.mesh.position).setY(lit.k.mesh.position.y + 1.1);
+    this.lightQubit(lit?.k);
+  }
+
+  /** One shared light follows the nearest qubit; adding lights mid-game would recompile shaders. */
+  lightQubit(k) {
+    this.qubitLight.intensity = k ? 14 + Math.sin(this.time * 9) * 3 : 0;
+    if (k) this.qubitLight.position.copy(k.mesh.position).setY(k.mesh.position.y + 1.1);
   }
 
   pushDecryption(amount) { this.decrypt = Math.max(0, this.decrypt - amount); }
@@ -507,17 +652,18 @@ export class Game {
       this.core.shieldFlash = 1;
       this.fx.glitch(this.core.aimPoint, 5, 140);
       this.music.lose('cracked');
+      this.emit('stage', 'cracked');
       this.audio.play('lose'); this.audio.play('glitch', null, 1.2);
     }
   }
 
   updateWaves(dt) {
     const living = this.enemies.length;
-    const area = this.area, p = this.player.pos;
-    if (area && Math.hypot(p.x - area.at[0], p.z - area.at[1]) < AREA_RADIUS) this.reached = true;
+    const area = this.area;
+    if (area && this.humans().some((h) => Math.hypot(h.pos.x - area.at[0], h.pos.z - area.at[1]) < AREA_RADIUS)) this.reached = true;
     if (this.phase === 'intermission') {
       this.timer -= dt;
-      this.music.countdown(this.wave + 1, this.timer);
+      this.music.countdown(musicLevel(this.wave + 1), this.timer);
       const lead = this.wave === 0 ? 'STOP THE QUANTUM DECRYPTION — first contact' : `${this.reached ? 'HOLD' : 'MOVE TO'} ${area.name} — next wave`;
       this.hud.objective(`${lead} in ${Math.max(0, Math.ceil(this.timer))}…`);
       if (this.timer <= 0) this.startWave(this.wave + 1);
@@ -529,12 +675,14 @@ export class Game {
       this.hud.objective(`STOP THE QUANTUM DECRYPTION — ${left} ${left === 1 ? 'machine' : 'machines'} remaining`);
       if (!this.queue.length && !living) {
         this.score += 500 * this.wave;
+        for (const h of this.humans()) h.tally.waves++;
         this.pushDecryption(DECRYPT.waveClear);
         this.hud.popup(500 * this.wave, 'WAVE BONUS');
+        if (!this.player.alive) this.reviveHuman(this.player);
         this.player.reserve = Math.max(this.player.reserve, 180);
         this.player.hp = this.player.maxHp;
-        for (const t of this.teammates) { if (!t.alive) t.revive(this); t.hp = t.maxHp; }
-        if (this.wave >= WAVES.length) this.startCorePhase();
+        for (const t of this.teammates) { if (!t.alive) t.revive(this); t.hp = t.maxHp; if (t.kind === 'player') t.reserve = Math.max(t.reserve, 180); }
+        if (this.wave >= WAVE_COUNT) this.startCorePhase();
         else this.startBreak();
       }
     } else if (this.phase === 'core') {
@@ -572,6 +720,7 @@ export class Game {
     this.ghosts = this.ghosts.filter((g) => g.update(dt, this.time));
     this.updateBolts(dt);
     this.updatePickups(dt);
+    this.updateDowned(dt);
     this.muzzleT = Math.max(0, (this.muzzleT || 0) - dt);
     this.muzzleLight.intensity = this.muzzleT > 0 ? 30 : 0;
   }

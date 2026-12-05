@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { seeded, TAU } from '../core/utils.js';
+import { grounded, wet } from './surface.js';
 
 function canvas(w, h = w) {
   const c = document.createElement('canvas');
@@ -138,7 +139,7 @@ export function makeMaterials() {
   const std = (tex, o = {}) => new THREE.MeshStandardMaterial({
     map: tex.map, bumpMap: tex.bumpMap, bumpScale: 2.2, roughness: 0.92, metalness: 0.02, vertexColors: true, ...o,
   });
-  return {
+  const mats = {
     textures: { concrete, brick, asphalt, paving, rust, cloth, metal },
     concrete: std(concrete),
     brick: std(brick),
@@ -148,9 +149,39 @@ export function makeMaterials() {
     cloth: std(cloth, { roughness: 1, bumpScale: 1.5 }),
     steel: std(metal, { roughness: 0.42, metalness: 0.85, color: 0x777a80 }),
     char: new THREE.MeshStandardMaterial({ color: 0x151210, roughness: 0.95, vertexColors: true }),
-    void: new THREE.MeshStandardMaterial({ color: 0x0d0a09, roughness: 1, vertexColors: true }),
     ember: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.9, 0.18), vertexColors: true }),
   };
+  for (const k of ['concrete', 'brick', 'rust', 'cloth', 'steel']) grounded(mats[k]);
+  wet(mats.asphalt);
+  wet(mats.paving);
+  return mats;
+}
+
+/** Smooth tiling noise used as a mask by surface shaders. */
+export function valueNoiseTexture(size = 256) {
+  const [c, ctx] = canvas(size);
+  const n = noiseField(size, 1201, 4, 5), img = ctx.createImageData(size, size);
+  for (let i = 0; i < size * size; i++) img.data.set([n[i] * 255, n[i] * 255, n[i] * 255, 255], i * 4);
+  ctx.putImageData(img, 0, 0);
+  return toTexture(c, { srgb: false });
+}
+
+/** A ragged tongue of flame, hot at the root. */
+export function flameTexture() {
+  const size = 128, [c, ctx] = canvas(size);
+  const n = noiseField(size, 1307, 5, 4), img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x;
+    const v = 1 - y / size; // 0 at the foot, 1 at the tip
+    const wob = (n[(y * size + ((x + 40) % size))] - 0.5) * 0.5;
+    const half = 0.36 * Math.sin(Math.PI * Math.min(1, v * 0.78 + 0.2)) * (1 - v * 0.55);
+    const edge = 1 - Math.abs(x / size - 0.5 + wob * v) / Math.max(0.02, half);
+    const a = Math.max(0, Math.min(1, edge * 1.7)) * Math.min(1, v * 5) * Math.min(1, (1 - v) * 2.6) * Math.max(0, Math.min(1, (n[i] - 0.22) * 2.6));
+    const heat = 190 + 65 * Math.max(0, Math.min(1, edge * (1 - v) * 1.6));
+    img.data.set([255, heat, heat * 0.75, a * 255], i * 4);
+  }
+  ctx.putImageData(img, 0, 0);
+  return toTexture(c, { repeat: false });
 }
 
 export function radialTexture(stops, size = 128) {

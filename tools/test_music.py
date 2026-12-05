@@ -79,11 +79,12 @@ async def main():
             check('countdown starts a riser into wave 1', s['riser'] and s['stats']['risers'] >= 1, s['stats'])
             await page.evaluate('window.__game.tick(0.05, 60)')
             check('wave 1 drops with an impact', await until(page, "m.level === 1 && !m.calm && m.stats.drops >= 1"))
-            for n, level in ((2, 2), (3, 3), (4, 4), (5, 5), (6, 6)):
+            # two waves share a music level; wave 11 is the core phase
+            for n, level in ((3, 2), (5, 3), (7, 4), (9, 5), (11, 6)):
                 await page.evaluate(f'window.__game.skipToWave({n})')
                 check(f'wave {n} reaches level {level}', await until(page, f'm.level === {level} && !m.pending'))
 
-            await page.evaluate('window.__game.skipToWave(3)')
+            await page.evaluate('window.__game.skipToWave(5)')
             await until(page, 'm.level === 3 && !m.pending')
             await page.evaluate("(() => { const G = window.__game.raw; G.queue = []; G.enemies.length = 0; window.__game.tick(0.05, 1); })()")
             check('clearing a wave keeps the level and calms the drums', await until(page, 'm.level === 3 && m.calm'))
@@ -109,7 +110,7 @@ async def main():
             steps = s['stats']['steps']
             await page.wait_for_timeout(600)
             check('mute zeroes the music and idles the scheduler', s['muted'] and s['muteGain'] < 0.001 and (await state(page))['stats']['steps'] == steps, s['muteGain'])
-            await page.evaluate('window.__game.skipToWave(4)')
+            await page.evaluate('window.__game.skipToWave(7)')
             await page.keyboard.press('KeyM')
             await page.wait_for_timeout(500)
             s = await state(page)
@@ -130,7 +131,7 @@ async def main():
             if await page.evaluate("window.__game.state === 'paused'"):
                 await page.keyboard.press('KeyP')
 
-            await page.evaluate("(() => { const g = window.__game; g.skipToWave(6); g.godMode(false); g.raw.hurtPlayer(9999, g.player.pos.clone()); })()")
+            await page.evaluate("(() => { const g = window.__game; g.skipToWave(11); g.godMode(false); g.raw.hurtPlayer(9999, g.player.pos.clone()); })()")
             check('death plays the lose sting', await until(page, "m.sting === 'death'"))
             await page.evaluate('window.__game.tick(0.05, 60)')
             await page.evaluate("document.getElementById('restart').click()")
@@ -139,7 +140,7 @@ async def main():
             check('decryption at 100% plays the cracked sting', await until(page, "m.sting === 'cracked'"))
             await page.evaluate('window.__game.tick(0.05, 80)')
             await page.evaluate("document.getElementById('restart').click()")
-            await page.evaluate("(() => { const g = window.__game, G = g.raw; g.skipToWave(6); G.core.shielded = false; G.damageCore(1e9, G.core.aimPoint.clone(), g.player); })()")
+            await page.evaluate("(() => { const g = window.__game, G = g.raw; g.skipToWave(11); G.core.shielded = false; G.damageCore(1e9, G.core.aimPoint.clone(), g.player); })()")
             check('destroying the core plays the win sting', await until(page, "m.sting === 'win'"))
             await page.evaluate('window.__game.tick(0.05, 90)')
             await page.evaluate("document.getElementById('restart').click()")
