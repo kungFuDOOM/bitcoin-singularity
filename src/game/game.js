@@ -41,6 +41,14 @@ export const DECRYPT = {
   warnings: [[50, 'SATOSHI', 'Decryption past 50%. Keep dropping them!'], [75, 'HODL', '75% decrypted! Stop that core!'], [90, 'LASER EYES', 'It\'s about to crack Bitcoin! MOVE!']],
 };
 
+// scratch vectors for per-frame and per-shot paths; nothing may keep a reference to one
+const _eye = new THREE.Vector3(), _dir = new THREE.Vector3(), _to = new THREE.Vector3(), _center = new THREE.Vector3();
+const _muzzle = new THREE.Vector3(), _start = new THREE.Vector3(), _eject = new THREE.Vector3(), _vel = new THREE.Vector3();
+const _back = new THREE.Vector3(), _point = new THREE.Vector3(), _look = new THREE.Vector3();
+const _tail = new THREE.Vector3(), _head = new THREE.Vector3(), _jitter = new THREE.Vector3();
+const EJECT_AT = new THREE.Vector3(0.05, 0.01, -0.05);
+const jitter = (v) => v.add(_jitter.set(rand(-0.09, 0.09), rand(-0.09, 0.09), rand(-0.09, 0.09)));
+
 export class Game {
   rumble() {} // replaced by the input layer when a controller is in use
   /** Online play (src/net/): `net` is set while hosting, `mirror` while this is a guest's copy. Both stay empty solo. */
@@ -164,7 +172,7 @@ export class Game {
 
   /** Look-speed multiplier for sticks: slows slightly while the crosshair is over a visible machine. */
   aimFriction() {
-    const p = this.player, eye = p.eyePos(), dir = p.forward(), to = new THREE.Vector3();
+    const p = this.player, eye = p.eyePos(_eye), dir = p.forward(_dir), to = _to;
     let k = 1;
     for (const e of this.enemies) {
       const s = e.T.scale;
@@ -172,7 +180,7 @@ export class Game {
       const d = to.length();
       if (d > 45 || d < 0.5) continue;
       const off = Math.acos(Math.min(1, to.dot(dir) / d)), size = Math.atan2(0.75 * s, d);
-      if (off > size * 1.6 || !this.world.collision.visible(eye, e.center())) continue;
+      if (off > size * 1.6 || !this.world.collision.visible(eye, e.center(_center))) continue;
       k = Math.min(k, 0.58 + 0.42 * Math.max(0, Math.min(1, (off - size * 0.6) / size)));
     }
     return k;
@@ -274,20 +282,21 @@ export class Game {
   /** Muzzle flash, tracer, casing and report of the local player's rifle. */
   ownShotEffects(origin, dir, end, charged) {
     this.viewmodel.fire();
-    const muzzle = this.viewmodel.muzzleWorld(this.camera);
-    const start = muzzle.clone().addScaledVector(dir, 0.6);
+    const muzzle = this.viewmodel.muzzleWorld(this.camera, undefined, _muzzle);
+    const start = _start.copy(muzzle).addScaledVector(dir, 0.6);
     if (charged) {
       this.zapFlip = !this.zapFlip;
       this.fx.tracer(start, end, this.zapFlip ? 0x35d6ff : 0xa050ff, 0.017, 0.11);
-      this.fx.sparks(end, dir.clone().negate(), this.zapFlip ? CYAN : VIOLET, 5, 4, 0.08);
+      this.fx.sparks(end, _back.copy(dir).negate(), this.zapFlip ? CYAN : VIOLET, 5, 4, 0.08);
       this.audio.play('zap', null, 0.7);
     } else this.fx.tracer(start, end, 0xffc266, 0.007, 0.06);
     this.muzzleLight.color.set(charged ? 0x6aa0ff : 0xffa850);
     this.muzzleLight.position.copy(origin).addScaledVector(dir, 1.1);
     this.muzzleT = 0.055;
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
-    const eject = this.viewmodel.muzzleWorld(this.camera, new THREE.Vector3(0.05, 0.01, -0.05));
-    this.fx.shell(eject, right.multiplyScalar(rand(1.6, 2.4)).add(new THREE.Vector3(0, rand(1, 1.8), 0)).add(this.player.vel));
+    const eject = this.viewmodel.muzzleWorld(this.camera, EJECT_AT, _eject);
+    const toss = _vel.set(1, 0, 0).applyQuaternion(this.camera.quaternion).multiplyScalar(rand(1.6, 2.4));
+    toss.y += rand(1, 1.8);
+    this.fx.shell(eject, toss.add(this.player.vel));
     this.audio.play('rifle', null, 0.6);
     this.rumble(0.12, 0.35, 70);
   }
@@ -371,7 +380,7 @@ export class Game {
     const mesh = new THREE.Mesh(beam ? this.beamGeo : this.boltGeo, beam ? this.beamMat : this.boltMat);
     if (beam) mesh.add(new THREE.Mesh(this.beamShellGeo, this.beamShellMat));
     mesh.position.copy(pos);
-    mesh.lookAt(pos.clone().add(dir));
+    mesh.lookAt(_look.copy(pos).add(dir));
     this.scene.add(mesh);
     this.bolts.push({ mesh, dir: dir.clone(), speed, damage, source: owner.pos.clone(), life: 2.5, beam, codeT: 0 });
     this.fx.flash(pos, beam ? [0.8, 2.4, 4.5] : [5, 0.4, 0.2], 0.55, 0.09);
@@ -380,14 +389,14 @@ export class Game {
   }
 
   updateBolts(dt) {
-    const p = this.player;
+    const p = this.player, targets = [p, ...this.teammates];
     this.bolts = this.bolts.filter((b) => {
       const step = b.speed * dt, o = b.mesh.position;
       const wall = this.world.collision.raycast(o, b.dir, step);
       let t = wall?.t ?? step, victim = null;
-      for (const a of [p, ...this.teammates]) {
+      for (const a of targets) {
         if (!a.alive) continue;
-        const c = a.center();
+        const c = a.center(_center);
         let h = raySphere(o, b.dir, c, a.kind === 'player' ? 0.46 : 0.52);
         c.y -= 0.55;
         h = Math.min(h, raySphere(o, b.dir, c, 0.3));
@@ -395,8 +404,8 @@ export class Game {
       }
       b.life -= dt;
       if (victim) {
-        const point = o.clone().addScaledVector(b.dir, t);
-        if (victim !== p) this.fx.sparks(point, b.dir.clone().negate(), [5, 2, 0.4], 8, 4, 0.08);
+        const point = _point.copy(o).addScaledVector(b.dir, t);
+        if (victim !== p) this.fx.sparks(point, _back.copy(b.dir).negate(), [5, 2, 0.4], 8, 4, 0.08);
         if (this.mirror) { /* the host decides who was hurt */ }
         else if (victim.kind === 'player') this.hurtPlayer(b.damage, b.source, victim);
         else victim.damage(this, b.damage);
@@ -420,9 +429,8 @@ export class Game {
   /** Glitching filament and a wake of code behind a Phase Drone's decryption beam. */
   beamTrail(b, dt, step) {
     const o = b.mesh.position;
-    const jitter = () => new THREE.Vector3(rand(-0.09, 0.09), rand(-0.09, 0.09), rand(-0.09, 0.09));
-    const tail = o.clone().addScaledVector(b.dir, -Math.max(0.7, step * 1.4)).add(jitter());
-    this.fx.tracer(tail, o.clone().add(jitter()), Math.random() < 0.5 ? 0x30e0ff : 0x9a48ff, 0.016, 0.14);
+    const tail = jitter(_tail.copy(o).addScaledVector(b.dir, -Math.max(0.7, step * 1.4)));
+    this.fx.tracer(tail, jitter(_head.copy(o)),Math.random() < 0.5 ? 0x30e0ff : 0x9a48ff, 0.016, 0.14);
     b.mesh.scale.x = b.mesh.scale.y = rand(0.65, 1.45);
     this.fx.glow.emit({ x: o.x, y: o.y, z: o.z, life: 0.07, s0: 0.45, s1: 0.15, a: 0.75, r: 0.4, g: 1.6, b: 4 });
     b.codeT -= dt;

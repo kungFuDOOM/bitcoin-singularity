@@ -223,9 +223,9 @@ export class Viewmodel {
   }
 
   /** World-space position that visually matches the muzzle in the main camera. */
-  muzzleWorld(mainCamera, local = this.muzzleLocal) {
+  muzzleWorld(mainCamera, local = this.muzzleLocal, out = new THREE.Vector3()) {
     this.gun.updateMatrixWorld(true);
-    const p = this.gun.localToWorld(local.clone());
+    const p = this.gun.localToWorld(out.copy(local));
     const k = Math.tan((mainCamera.fov * Math.PI) / 360) / Math.tan((this.camera.fov * Math.PI) / 360);
     p.x *= k; p.y *= k;
     return p.applyMatrix4(mainCamera.matrixWorld);

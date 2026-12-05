@@ -4,6 +4,8 @@ import { clamp } from '../core/utils.js';
 export const BOUND = 49;
 export const STEP = 0.35;
 
+const _sight = new THREE.Vector3();
+
 /** Static AABB collision world. */
 export class Collision {
   constructor() { this.boxes = []; }
@@ -69,7 +71,7 @@ export class Collision {
   }
 
   visible(a, b) {
-    const d = new THREE.Vector3().subVectors(b, a);
+    const d = _sight.subVectors(b, a);
     const len = d.length();
     if (len < 0.01) return true;
     return !this.raycast(a, d.divideScalar(len), len - 0.05);

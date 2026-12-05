@@ -71,6 +71,7 @@ const SPAN = new THREE.Vector3(36, 9, 36);
 /** Dust motes and drifting ash that follow the camera; animated entirely on the GPU. */
 export class Motes {
   constructor(count = 420) {
+    this.pixelRatio = 1; // the renderer's, so point sizes hold when quality changes
     const r = seeded(4242);
     const pos = new Float32Array(count * 3), seed = new Float32Array(count);
     for (let i = 0; i < count; i++) {
@@ -117,6 +118,6 @@ export class Motes {
 
   update(time) {
     this.material.uniforms.time.value = time;
-    this.material.uniforms.scale.value = innerHeight * Math.min(devicePixelRatio, 1.35);
+    this.material.uniforms.scale.value = innerHeight * this.pixelRatio;
   }
 }

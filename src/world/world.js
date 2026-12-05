@@ -65,6 +65,7 @@ export class World {
     sun.shadow.normalBias = 0.045;
     sun.shadow.radius = 1.6;
     this.scene.add(sun, sun.target);
+    this.sun = sun;
     const fill = new THREE.DirectionalLight(0x5f94cc, 1.15);
     fill.position.set(40, 30, -30);
     this.scene.add(fill);
@@ -397,6 +398,22 @@ export class World {
       this.scene.add(l);
       return l;
     });
+  }
+
+  /** Resizes the sun's shadow map; the old one is freed and rebuilt on the next frame. */
+  setShadowSize(size) {
+    const s = this.sun.shadow;
+    if (s.mapSize.x === size) return;
+    s.mapSize.set(size, size);
+    s.normalBias = 0.045 * (2048 / size); // bigger texels need more offset to stay free of acne
+    s.map?.depthTexture?.dispose();
+    s.map?.dispose();
+    s.map = null;
+  }
+
+  /** How many of the fires also cast light. Changing the count recompiles shaders, so only the menu setting does. */
+  setFireLights(count) {
+    this.lightsFire.forEach((l, i) => { l.visible = i < count; });
   }
 
   update(t, camera) {
