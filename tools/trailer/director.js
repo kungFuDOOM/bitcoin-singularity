@@ -125,6 +125,83 @@
     return { fire: bot.hold <= 0 && Math.hypot(ey, ep) < cone, ads };
   }
 
+  /**
+   * Human aim: a reaction delay on each new target, an under-damped swing onto it (overshoot,
+   * then settle, like a flick with a mouse), hand tremor, an aim point that wanders round the
+   * body, and the trigger worked in short bursts. Recoil is only partly pulled down.
+   */
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const ha = { target: null, react: 0, vy: 0, vp: 0, burst: 0, burstLen: 0.4, rest: 0, off: [0, 0], offT: 0, switchT: 0 };
+  function humanAim(dt, { k = 115, zeta = 0.6, cone = 0.07, react = [0.14, 0.28], pick = null, head = 0.2, panic = 0, fire = true } = {}) {
+    const p = g.player, eye = p.eyePos();
+    const visible = (e) => e.alive && e.spawnT <= 0 && e.pos.distanceTo(p.pos) < 50 && g.world.collision.visible(eye, e.center());
+    const pool = (pick ? pick() : g.enemies).filter(visible);
+    ha.switchT -= dt;
+    const fwd = p.forward();
+    const offAngle = (e) => { const to = e.center().sub(eye); return Math.acos(clamp(to.dot(fwd) / to.length(), -1, 1)); };
+    let lost = !ha.target || !ha.target.alive || !pool.includes(ha.target);
+    // under pressure, snap round to a threat at the edge of the screen now and then
+    if (panic && ha.switchT <= 0 && pool.length > 1) { lost = true; ha.switchT = panic * rnd(0.8, 1.3); }
+    if (lost) {
+      let best = null, score = Infinity;
+      for (const e of pool) {
+        if (e === ha.target && panic) continue;
+        const d = e.pos.distanceTo(p.pos), a = offAngle(e);
+        const sc = panic && ha.switchT > panic * 0.5 ? -a + d * 0.02 : a * 10 + d * 0.2;
+        if (sc < score) { score = sc; best = e; }
+      }
+      if (best !== ha.target) { ha.target = best; ha.react = rnd(...react); ha.offT = 0; }
+    }
+    const t = ha.target;
+    let ey = 0, ep = 0;
+    if (t) {
+      ha.offT -= dt;
+      if (ha.offT <= 0) { ha.offT = rnd(0.25, 0.6); ha.off = [rnd(-0.18, 0.18), Math.random() < head ? 0.5 : rnd(-0.25, 0.2)]; }
+      const s = t.T.scale, side = new V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+      const at = new V3(t.pos.x, t.pos.y + (1.45 + ha.off[1]) * s, t.pos.z).addScaledVector(side, ha.off[0] * s);
+      const yaw = Math.atan2(-(at.x - eye.x), -(at.z - eye.z));
+      const pitch = Math.atan2(at.y - eye.y, Math.hypot(at.x - eye.x, at.z - eye.z));
+      ey = wrap(yaw - p.aimYaw); ep = pitch - p.aimPitch * 0.65 - p.pitch * 0.35;
+    }
+    ha.react -= dt;
+    if (!t || ha.react > 0) { ha.vy *= Math.exp(-5 * dt); ha.vp *= Math.exp(-5 * dt); }
+    else {
+      const c = 2 * zeta * Math.sqrt(k);
+      ha.vy += (k * ey - c * ha.vy) * dt;
+      ha.vp += (k * ep - c * ha.vp) * dt;
+    }
+    const tm = g.time;
+    p.yaw += ha.vy * dt + (Math.sin(tm * 7.3) + Math.sin(tm * 12.9) * 0.6) * 0.0011;
+    p.pitch = clamp(p.pitch + ha.vp * dt + Math.sin(tm * 9.1) * 0.0008, -1.3, 1.3);
+    let shoot = false;
+    if (fire && t && ha.react <= 0 && Math.hypot(ey, ep) < cone) {
+      if (ha.rest > 0) ha.rest -= dt;
+      else {
+        shoot = true;
+        ha.burst += dt;
+        if (ha.burst > ha.burstLen) { ha.burst = 0; ha.rest = rnd(0.1, 0.28); ha.burstLen = rnd(0.25, 0.7); }
+      }
+    } else ha.burst = 0;
+    return { fire: shoot };
+  }
+  /** Side-to-side strafing with sharp changes of direction. */
+  const adad = (t, rate = 2.4, phase = 0) => { const v = Math.sin(t * rate + phase) + 0.35 * Math.sin(t * rate * 2.7 + phase * 2); return clamp(v * 2.2, -1, 1); };
+  /** Turns the view towards a heading (and pitch) at a limited speed. */
+  const turnTo = (dt, yaw, pitch = null, rate = 9) => {
+    const p = g.player;
+    p.yaw += wrap(yaw - p.yaw) * (1 - Math.exp(-rate * dt));
+    if (pitch !== null) p.pitch = damp(p.pitch, pitch, rate, dt);
+    ha.vy = 0; ha.vp = 0;
+  };
+  /** One frame of a button press at time `at`. */
+  const tap = (t, at) => t >= at && t - DT < at;
+  /** A pack of machines; `dmg` scales the damage each one does. */
+  const pack = (list) => list.map(([x, z, type = 'grunt', hp]) => spawn(type, x, z, hp ? { hp } : {}));
+  /** Downs the squad where it stands: the fight has gone badly. */
+  const downSquad = (spots) => g.teammates.forEach((m, i) => {
+    place(m, spots[i][0], spots[i][1], rnd(0, 6)); m.hp = 0; m.downT = 12 + i * 1.7; m.fall = 1;
+  });
+
   /* ───────────── shots ───────────── */
 
   const SHOTS = {
@@ -618,6 +695,146 @@
       },
       before(t) { if (t >= 1.5 && g.core.alive) { g.core.hp = 0; g.winSequence(); } },
     },
+
+    /* ───── survival cut: movement, overwhelmed, escape, turn the tables ───── */
+
+    /** Down Genesis Row at a sprint: hop, slide, and open up as WAVE 4 drops. */
+    m_run: {
+      fps: true, decrypt: 44, floor: 45,
+      setup() {
+        place(g.player, 0.3, 45); g.player.yaw = 0; g.player.pitch = 0.0;
+        squad([[-3, 49], [3, 49], [0, 51]]);
+        G.skipToWave(3); g.queue = []; quiet();
+        g.phase = 'intermission'; g.timer = 1e9;
+        g.removePickups(() => true);
+        pack([[-3, 13], [3.5, 11], [0.5, 16.5], [-6.5, 15], [5.5, 17.5], [2, 7, 'phase']]);
+        return 0;
+      },
+      before(t) {
+        if (t < cue('I4')) g.hud.objective(`STOP THE QUANTUM DECRYPTION — next wave in ${Math.max(1, Math.ceil(cue('I4') - t))}…`);
+        if (t >= cue('I4') && !this.waved) { this.waved = true; g.startWave(4); g.queue = []; }
+      },
+      command(t, dt) {
+        if (t < 1.75) return { forward: 1, sprint: true, jump: tap(t, 0.85), crouchPressed: tap(t, 1.5), crouch: t > 1.5 };
+        const a = humanAim(dt, { react: [0.2, 0.3] });
+        return { ...a, forward: t < 3 ? 0.55 : 0.1, strafe: adad(t, 2.2), jump: tap(t, 3.6), crouch: t > 4.4 && t < 4.9 };
+      },
+    },
+
+    /** East Block: jumping, strafing gunfight. */
+    m_strafe: {
+      fps: true, decrypt: 47, floor: 40,
+      setup() {
+        G.skipToWave(4); g.queue = []; quiet();
+        place(g.player, 21.5, 1.2); face(31, 1.6, 0);
+        squad([[19, -3.8], [19, 5], [17, 1]], -Math.PI / 2);
+        pack([[31, -3], [33.5, 3.2], [29.5, 5.5], [35.5, -0.5], [37, 4, 'phase']]);
+        return 0.3;
+      },
+      command(t, dt) {
+        const a = humanAim(dt, { k: 125, zeta: 0.55 });
+        return { ...a, ads: t > 1.5 && t < 2.3, strafe: adad(t, 2.8, 0.6), forward: 0.25, jump: tap(t, 0.7) || tap(t, 2.45) };
+      },
+    },
+
+    /** Ledger West: run dry, reload on the move, pop back out down the sights. */
+    m_reload: {
+      fps: true, decrypt: 52, floor: 38, noTopUp: true,
+      setup() {
+        G.skipToWave(4); g.queue = []; quiet();
+        place(g.player, -15.5, 1.5); face(-27, 1.6, 0);
+        g.player.ammo = 5;
+        squad([[-13, -3.5], [-12.5, 5], [-11, 1.5]], -Math.PI / 2);
+        pack([[-27, -3], [-29, 3.5], [-31.5, 0.5], [-26, 6]]);
+        return 0.1;
+      },
+      command(t, dt) {
+        if (t < 0.5) return humanAim(dt, {});
+        if (t < 1.75) { const a = humanAim(dt, { fire: false }); return { ...a, strafe: -1, crouch: t > 0.8, forward: -0.3 }; }
+        return { ...humanAim(dt, { k: 130, cone: 0.05 }), ads: true, strafe: 0.35 };
+      },
+    },
+
+    /** WAVE 5: the squad is down and machines pour in from every side. */
+    m_swarm: {
+      fps: true, decrypt: [70, 79], floor: 11, start: 72, dmg: 2.4,
+      setup() {
+        place(g.player, 0.5, 22.5); face(0, 1.6, 10);
+        downSquad([[-2.6, 24.5], [3.2, 25.5], [-1, 27.5]]);
+        G.skipToWave(5); g.queue = [];
+        pack([[-3, 12.5], [2.5, 10.5], [5.5, 14], [-6, 15.5], [0, 8.5, 'sentinel', 2000], [-9, 21], [9.5, 22.5], [8, 17, 'phase'],
+          [-8, 18, 'phase'], [-7.5, 11, 'sentinel', 2000], [4, 16], [-3, 17.5], [6.5, 9]]);
+        g.enemies.forEach((e) => { e.restT = rnd(0, 0.4); });
+        return 0;
+      },
+      command(t, dt) {
+        const a = humanAim(dt, { k: 140, zeta: 0.5, react: [0.08, 0.16], panic: 0.9, cone: 0.09 });
+        return { ...a, forward: -0.55, strafe: adad(t, 3.1), crouch: t > 2.1 && t < 2.6 };
+      },
+    },
+
+    /** Get out: sprint for the cross street, a burst over the shoulder, slide round the corner. */
+    m_escape: {
+      fps: true, decrypt: 81, floor: 8, start: 14, dmg: 1.4,
+      setup() {
+        place(g.player, 1.5, 26); g.player.yaw = Math.PI; g.player.pitch = 0;
+        downSquad([[-2.6, 24.5], [3.6, 23.5], [-1, 21]]);
+        G.skipToWave(5); g.queue = []; quiet();
+        pack([[-2, 15], [2.5, 13.5], [5, 17], [-5.5, 17.5], [0, 11, 'sentinel', 2000], [-8.5, 20], [8.5, 19, 'phase'], [3.5, 18.5], [-3, 19]]);
+        g.enemies.forEach((e) => { e.restT = rnd(0, 0.3); });
+        g.player.sinceHit = 0;
+        return 0;
+      },
+      command(t, dt) {
+        if (t < 0.75) { turnTo(dt, Math.PI, 0); return { forward: 1, sprint: true }; }
+        if (t < 1.45) {
+          // a look back at what's coming, firing blind as it backs away
+          if (t < 0.95) turnTo(dt, 0.15, 0.02, 16);
+          const a = t >= 0.95 ? humanAim(dt, { k: 150, react: [0.05, 0.1], cone: 0.12 }) : {};
+          return { ...a, forward: -1 };
+        }
+        // steer for the middle of the cross street (z 30.5), heading east
+        const p = g.player, tx = p.pos.x + 4.5, tz = 30.5;
+        turnTo(dt, Math.atan2(-(tx - p.pos.x), -(tz - p.pos.z)), 0.0, 10);
+        return { forward: 1, sprint: true, jump: tap(t, 2.0), crouchPressed: tap(t, 2.65), crouch: t > 2.65 && t < 3.0 };
+      },
+    },
+
+    /** Round the corner: catch a breath, grab a quantum cell, turn and shred the chasers. */
+    m_turn: {
+      fps: true, decrypt: 78, floor: 20, start: 21,
+      setup() {
+        G.skipToWave(5); g.queue = []; quiet();
+        place(g.player, 20, 30.6); face(10, 1.5, 30.5); hideSquad();
+        g.player.sinceHit = 4.3;
+        g.removePickups(() => true);
+        g.dropQubit(new V3(17.6, 0, 30.4), 60);
+        this.wave = [[7.5, 29.5], [5.5, 31.5], [8.5, 32], [3.5, 30], [6, 28.5, 'phase'], [1, 31]].map(([x, z, type]) => spawn(type || 'grunt', x, z));
+        this.wave.forEach((e) => { e.spawnT = 0.4 + Math.random() * 0.8; });
+        return 0;
+      },
+      command(t, dt) {
+        if (!g.player.overcharged) { turnTo(dt, Math.PI / 2, -0.06, 6); return { forward: t > 0.35 ? 1 : 0 }; }
+        return { ...humanAim(dt, { k: 130, zeta: 0.6, react: [0.1, 0.2], cone: 0.08 }), strafe: adad(t, 2.6), forward: t > 2.6 ? 0.4 : 0 };
+      },
+    },
+
+    /** Back into Genesis Row on the offensive, a Sentinel falls, the last of them. */
+    m_wipe: {
+      fps: true, decrypt: 64, floor: 60,
+      setup() {
+        G.skipToWave(5); g.queue = []; quiet();
+        place(g.player, 13.5, 30.5); face(2, 1.6, 29);
+        g.player.hp = 85;
+        g.setOvercharge(true);
+        pack([[2.5, 28], [0, 32], [-2, 29.5], [4.5, 25.5], [1, 24.5, 'sentinel', 520], [-4, 26, 'phase'], [-1.5, 35]]);
+        return 0.1;
+      },
+      command(t, dt) {
+        const a = humanAim(dt, { k: 125, zeta: 0.62, react: [0.1, 0.2], cone: 0.08 });
+        return { ...a, forward: 0.45, strafe: adad(t, 2.4, 1.3), jump: tap(t, 1.6), crouch: t > 2.8 && t < 3.3 };
+      },
+    },
   };
 
   /* ───────────── hooks ───────────── */
@@ -644,6 +861,9 @@
     sfx.push([+t.toFixed(4), name, +vol.toFixed(4), +pan.toFixed(3)]);
   };
   g.onEnd = () => {};
+  // survival shots take real damage (scaled by shot.dmg) down to a floor
+  const hurt = g.hurtPlayer.bind(g);
+  g.hurtPlayer = (amount, from) => hurt(amount * ((shot && shot.dmg) || 1), from);
   g.updateWaves = () => {}; // waves are staged by hand
   g.teammates.forEach((m) => { m.damage = () => {}; }); // nobody goes down mid-shot
 
@@ -663,9 +883,10 @@
     if (dt > 0) {
       if (shot && shot.before) shot.before(t, dt);
       // short shots shouldn't spend their time on a reload
-      if (shot && shot.fps && g.player.ammo < 6 && !g.player.reloading) g.player.ammo = g.player.magSize;
+      if (shot && shot.fps && !shot.noTopUp && g.player.ammo < 6 && !g.player.reloading) g.player.ammo = g.player.magSize;
       update(dt, cmd);
       if (shot && shot.after) shot.after(t, dt);
+      if (shot && shot.floor !== undefined) g.player.hp = Math.max(g.player.hp, shot.floor);
       if (shot) {
         const d = shot.decrypt ?? 30;
         g.decrypt = Array.isArray(d) ? lerp(d[0], d[1], k) : d;
@@ -696,6 +917,7 @@
       if (at) info = at;
       frames = count;
       const warm = shot.setup() || 0;
+      if (shot.floor !== undefined) { g.player.god = false; if (shot.start) g.player.hp = shot.start; }
       // in first person the squad holds its marks, so nobody wanders across the line of fire
       if (shot.fps) holdSquad();
       document.getElementById('hud').style.visibility = shot.cine ? 'hidden' : 'visible';

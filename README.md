@@ -97,13 +97,19 @@ end card hits on the victory fanfare.
 `trailer/bitcoin-vs-the-singularity-gameplay-trailer.mp4` is a 30-second cut that is nearly all
 first-person play: it opens on a sprint into a Quantum Overcharge cell as WAVE 3 drops, then
 East Block, a Sentinel, WAVE 5, Phase Drones, the shield coming down and CORE DESTROYED, with a
-short end card. `trailer/bitcoin-vs-the-singularity-teaser.mp4` is a 30-second re-cut of the
+short end card. `trailer/bitcoin-vs-the-singularity-survival-trailer.mp4` is a 30-second
+first-person cut played like a person plays: the aim reacts late, overshoots and settles, the
+trigger works in bursts, and the player sprints, hops, slides, strafes and reloads on the move.
+WAVE 5 downs the squad and buries the player in machines down to single-digit health; they
+break away down the cross street, grab an Overcharge cell round the corner and turn the
+fight around. `trailer/bitcoin-vs-the-singularity-teaser.mp4` is a 30-second re-cut of the
 long trailer's footage.
 
 ```sh
 node tools/trailer/make_trailer.cjs --preview                  # 3 small stills per shot, a few minutes
 node tools/trailer/make_trailer.cjs                            # full render, about 50 minutes with 2 workers
 node tools/trailer/make_trailer.cjs --cut gameplay --workers 3 # the 30-second gameplay cut, about 25 minutes
+node tools/trailer/make_trailer.cjs --cut survival --workers 3 # the 30-second survival cut, about 25 minutes
 ```
 
 The cuts (score, shot list, end card) are `CUTS` in `make_trailer.cjs`.
@@ -111,7 +117,7 @@ The cuts (score, shot list, end card) are `CUTS` in `make_trailer.cjs`.
 | File | Role |
 | --- | --- |
 | `tools/trailer/make_trailer.cjs` | Runs everything: score, capture, effects, titles, ffmpeg edit. `--shots a,b` re-captures some shots, `--skip-capture` re-edits, `--work`/`--out` set paths |
-| `tools/trailer/director.js` | The 19 shots: staging, cinematic cameras, a first-person aim bot, sound-effect log. Puts timers and CSS animations on a virtual clock so the HUD plays at true speed |
+| `tools/trailer/director.js` | The shots: staging, cinematic cameras, first-person aim (a precise bot, and a human-like one with reaction time, overshoot, tremor and bursts), real damage down to a health floor, sound-effect log. Puts timers and CSS animations on a virtual clock so the HUD plays at true speed |
 | `tools/trailer/music.html` | Renders the trailer's score with `Music.renderOffline`, reports when each drop lands, and replays the logged effects through `Audio` |
 | `tools/trailer/overlay.html` | Captions, kicker titles, flashes and the end card, drawn per frame |
 

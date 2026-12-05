@@ -117,7 +117,7 @@
   }
 
   window.draw = (t) => {
-    const { I1, I3, I5, I6, W, end, s } = C;
+    const { I1, I3, I4, I5, I6, W, end, s } = C;
     const pace = C.cardPace || 1; // < 1 runs the end card faster
     if (C.captions) {
     caption($('q'), t, 0.55, 4.25, { glitch: true });
@@ -130,7 +130,7 @@
 
     // flashes on every drop, the biggest into the end card
     let f = 0;
-    for (const at of [I1, I3, I5, I6]) if (at !== undefined && t >= at) f = Math.max(f, 0.75 * (1 - clamp((t - at) / 0.22)) ** 2);
+    for (const at of [I1, I3, I4, I5, I6]) if (at !== undefined && t >= at) f = Math.max(f, 0.75 * (1 - clamp((t - at) / 0.22)) ** 2);
     if (t >= W - 0.04) f = Math.max(f, (1 - clamp((t - W) / 0.9)) ** 1.6);
     $('flash').style.opacity = f;
 

@@ -49,6 +49,17 @@ const CUTS = {
       ['corefps', c.I6 + 2 * CORE_BAR], ['coreorbit', c.I6 + 4 * CORE_BAR], ['corelow', c.I6 + 5 * CORE_BAR], ['coredeath', c.W],
     ],
   },
+  /** 30 s of first-person play with real movement: fights on the move, overwhelmed, the escape, the comeback. */
+  survival: {
+    file: 'bitcoin-vs-the-singularity-survival-trailer.mp4',
+    score: { seconds: 32, drops: [[4, 0.35], [5, 10.4], [6, 18.2]] },
+    winBars: 4, endCard: 3.8, captions: false, cardPace: 0.55,
+    edit: (c) => [
+      ['m_run', c.I4 + 3.0], ['m_strafe', c.I4 + 5.8], ['m_reload', c.I5],
+      ['m_swarm', c.I5 + 4.2], ['m_escape', c.I6],
+      ['m_turn', c.I6 + 2 * CORE_BAR], ['m_wipe', c.W],
+    ],
+  },
   /** 30 s, nearly all first-person play: straight in on WAVE 3, then wave 5, the core, a short end card. */
   gameplay: {
     file: 'bitcoin-vs-the-singularity-gameplay-trailer.mp4',
