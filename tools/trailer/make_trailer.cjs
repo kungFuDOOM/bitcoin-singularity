@@ -49,6 +49,31 @@ const CUTS = {
       ['corefps', c.I6 + 2 * CORE_BAR], ['coreorbit', c.I6 + 4 * CORE_BAR], ['corelow', c.I6 + 5 * CORE_BAR], ['coredeath', c.W],
     ],
   },
+  /** 50 s: the push north through all ten districts, a Warden, the core. Labels name each district. */
+  push: {
+    file: 'bitcoin-vs-the-singularity-ten-waves-trailer.mp4',
+    score: { seconds: 52, drops: [[1, 4.2], [3, 14.6], [5, 25.4], [6, 35.4]] },
+    winBars: 5, endCard: 5.5, captions: false, cardPace: 0.7,
+    url: 'playbvs.xyz', how: 'SOLO OR 4-PLAYER ONLINE CO-OP · PC · CONTROLLER · PHONE',
+    edit: (c) => [
+      ['p_open', c.I1],
+      ['p_genesis', c.I1 + 3.4, { label: [1, 'GENESIS ROW'] }],
+      ['p_hash', c.I1 + 7.0, { label: [5, 'HASH ALLEY'] }],
+      ['p_mempool', c.I3, { label: [6, 'MEMPOOL YARDS'] }],
+      ['p_bridge', c.I3 + 4.0, { label: [7, 'HALVING BRIDGE'] }],
+      ['p_cold', c.I3 + 7.4, { label: [8, 'COLD STORAGE'] }],
+      ['p_warden', c.I5, { label: [9, 'ORPHAN BLOCKS'] }],
+      ['p_wardenfight', c.I5 + 5.0],
+      ['p_gate', c.I6, { label: [10, 'CORE GATE'] }],
+      ['p_shield', c.I6 + 1.5 * CORE_BAR], ['p_corefps', c.I6 + 3.5 * CORE_BAR], ['p_orbit', c.W - 1.4], ['p_kill', c.W],
+    ],
+    kickers: (c) => [
+      [0.7, 1.95, 'Ten <em>waves</em>', ''],
+      [2.05, 3.3, 'Ten <em>districts</em>', 'cyan'],
+      [3.4, c.I1 - 0.06, 'One <em>core</em>', 'red'],
+      [c.s.p_warden[0] + 0.15, c.s.p_warden[1] - 0.05, 'Face the<br /><em>Warden</em>', 'red'],
+    ],
+  },
   /** 30 s of first-person play with real movement: fights on the move, overwhelmed, the escape, the comeback. */
   survival: {
     file: 'bitcoin-vs-the-singularity-survival-trailer.mp4',
@@ -80,7 +105,7 @@ const ONLY = arg('shots', '') ? arg('shots').split(',') : null;
 const [W, H] = PREVIEW ? [960, 540] : [1920, 1080];
 const SCORE = CUT.score;
 /** Cinematic (third-person) shots, whose effects sit further back in the mix. */
-const CINE = new Set(['opening', 'core', 'squad', 'sentinel', 'squadfire', 'phase', 'orbit', 'charge', 'shield', 'coreorbit', 'corelow']);
+const CINE = new Set(['p_open', 'p_mempool', 'p_warden', 'p_shield', 'p_orbit', 'opening', 'core', 'squad', 'sentinel', 'squadfire', 'phase', 'orbit', 'charge', 'shield', 'coreorbit', 'corelow']);
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
@@ -122,12 +147,16 @@ async function main() {
     /* 2. footage */
     const shots = [];
     let from = 0;
-    for (const [name, end] of CUT.edit(cues)) {
+    for (const [name, end, extra = {}] of CUT.edit(cues)) {
       const f0 = Math.round(from * FPS), f1 = Math.round(end * FPS);
-      shots.push({ name, start: from, end, f0, frames: f1 - f0 });
+      shots.push({ name, start: from, end, f0, frames: f1 - f0, extra });
       from = end;
     }
     cues.s = Object.fromEntries(shots.map((s) => [s.name, [s.start, s.end]]));
+    cues.labels = shots.filter((s) => s.extra.label).map((s) => [s.start, s.end, ...s.extra.label]);
+    cues.kickers = CUT.kickers ? CUT.kickers(cues) : [];
+    if (CUT.url) cues.url = CUT.url;
+    if (CUT.how) cues.how = CUT.how;
     fs.writeFileSync(path.join(WORK, 'cues.json'), JSON.stringify(cues, null, 1));
     const director = path.join(__dirname, 'director.js');
 

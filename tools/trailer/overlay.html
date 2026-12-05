@@ -38,6 +38,13 @@
   .kick.red h3 em { color: #ff4a30; text-shadow: 0 0 26px rgba(255, 40, 20, .8), 0 6px 0 rgba(0, 0, 0, .5); }
   .kick.red i { background: linear-gradient(90deg, #ff3b28, rgba(255, 59, 40, 0)); }
 
+  /* district cards, lower left above the health bar */
+  .dist { padding: 0 0 150px 112px; display: flex; flex-direction: column; justify-content: flex-end; }
+  .dist small { font-size: 30px; font-weight: 800; letter-spacing: .36em; color: var(--orange); text-shadow: 0 2px 6px #000; }
+  .dist small b { color: #fff; font-weight: 800; }
+  .dist h4 { font-size: 92px; font-weight: 900; font-style: italic; letter-spacing: .05em; line-height: .95; text-shadow: 0 5px 0 rgba(0, 0, 0, .5), 0 0 36px rgba(0, 0, 0, .7); }
+  .dist i { display: block; height: 6px; width: 440px; margin-top: 14px; background: linear-gradient(90deg, var(--orange), rgba(247, 147, 26, 0)); transform-origin: left; }
+
   #flash { background: radial-gradient(circle at 50% 45%, #fff 0%, #ffd9a0 40%, #f7931a 100%); mix-blend-mode: screen; }
   #black { background: #000; }
 
@@ -88,7 +95,24 @@
   const env = (t, a, b, fi = 0.4, fo = 0.4) => Math.min(clamp((t - a) / fi), clamp((b - t) / fo));
 
   let C = null;
-  window.setup = (cues) => { C = cues; };
+  let kicks = [], dists = [];
+  window.setup = (cues) => {
+    C = cues;
+    const add = (html, cls) => { const d = document.createElement('div'); d.className = `layer ${cls}`; d.innerHTML = html; document.body.insertBefore(d, $('end')); return d; };
+    kicks = (C.kickers || []).map(([a, b, html, cls]) => [a, b, add(`<h3>${html}</h3><i></i>`, `kick ${cls}`)]);
+    dists = (C.labels || []).map(([a, b, n, name]) => [a, b, add(`<small>WAVE <b>${String(n).padStart(2, '0')}</b> / 10</small><h4>${name}</h4><i></i>`, 'dist')]);
+    if (C.url) document.querySelector('#cta .url').textContent = C.url;
+    if (C.how) document.querySelector('#cta .how').textContent = C.how;
+  };
+
+  function district(el, t, a, b) {
+    const v = env(t, a + 0.12, Math.min(b, a + 2.6), 0.12, 0.3);
+    el.style.opacity = v;
+    const k = out3((t - a - 0.12) / 0.4);
+    el.querySelector('h4').style.transform = `translateX(${(1 - k) * -50}px)`;
+    el.querySelector('small').style.transform = `translateX(${(1 - k) * -30}px)`;
+    el.querySelector('i').style.transform = `scaleX(${out3((t - a - 0.2) / 0.55)})`;
+  }
 
   function caption(el, t, a, b, { glitch = false } = {}) {
     const v = env(t, a, b, 0.55, 0.45);
@@ -127,6 +151,9 @@
     kicker($('k-decrypt'), t, s.decrypt[0] + 0.15, s.decrypt[1] - 0.1);
     kicker($('k-core'), t, s.shield[0] + 0.1, s.shield[1] - 0.04);
     }
+
+    for (const [a, b, el] of kicks) kicker(el, t, a, b);
+    for (const [a, b, el] of dists) district(el, t, a, b);
 
     // flashes on every drop, the biggest into the end card
     let f = 0;

@@ -835,6 +835,259 @@
         return { ...a, forward: 0.45, strafe: adad(t, 2.4, 1.3), jump: tap(t, 1.6), crouch: t > 2.8 && t < 3.3 };
       },
     },
+
+    /* ───── push cut: ten waves through ten districts to the core ───── */
+
+    /** High over Genesis Row: the whole route north, and the core burning at the end of it. */
+    p_open: {
+      cine: true, decrypt: 12, showAll: true, fog: 0.45,
+      setup() {
+        G.skipToWave(1); g.queue = []; quiet();
+        g.phase = 'intermission'; g.timer = 1e9; g.wave = 0;
+        g.removePickups(() => true);
+        return 0.3;
+      },
+      camera(t, k) {
+        const e = ease(k);
+        lookFrom(mix3([7, 26, 64], [2, 9.5, 30], e), mix3([0, 9, -150], [0, 6, -230], e), lerp(46, 40, e), 0.02 * (1 - e));
+      },
+    },
+
+    /** WAVE 1 on Genesis Row: first contact. */
+    p_genesis: {
+      fps: true, decrypt: 14,
+      setup() {
+        G.skipToWave(1); g.queue = []; quiet();
+        g.phase = 'intermission'; g.timer = 1e9; g.wave = 0;
+        place(g.player, 0.4, 45); face(0, 1.6, 28);
+        squad([[-3.4, 46.5], [3.6, 47], [4.6, 44.5]], 0);
+        pack([[-3, 29.5], [3.5, 27.5], [0.5, 24], [-6, 26.5], [6, 30.5]]);
+        return 0.2;
+      },
+      begin() { g.startWave(1); g.queue = []; },
+      command(t, dt) {
+        const a = humanAim(dt, { react: [0.25, 0.35] });
+        return { ...a, forward: 0.3, strafe: adad(t, 2.3) };
+      },
+    },
+
+    /** Hash Alley: a sprint up the canyon of mining rigs, a hop, straight into the fight. */
+    p_hash: {
+      fps: true, decrypt: 31,
+      setup() {
+        G.skipToWave(5); g.queue = []; quiet();
+        place(g.player, 0.4, -50); g.player.yaw = 0.04; g.player.pitch = 0.02;
+        squad([[-3, -47], [3, -46.5], [0.5, -44]], 0);
+        pack([[-3, -66], [3, -68.5], [0.5, -72], [-4.5, -71], [4.5, -63.5, 'phase']]);
+        return 0;
+      },
+      command(t, dt) {
+        if (t < 1.0) return { forward: 1, sprint: true, jump: tap(t, 0.55) };
+        return { ...humanAim(dt, { react: [0.12, 0.2] }), forward: 0.2, strafe: adad(t, 2.6, 0.4) };
+      },
+    },
+
+    /** Mempool Yards: low between the container stacks, the squad laying down fire. */
+    p_mempool: {
+      cine: true, decrypt: 38,
+      setup() {
+        G.skipToWave(6); g.queue = []; quiet();
+        place(g.player, -10, -84);
+        squad([[-13.5, -90], [-9.5, -91.5], [-11.5, -93.5]], 0);
+        holdSquad();
+        pack([[-13, -101], [-7, -103], [-10, -106, 'sentinel', 2000], [-15, -105, 'phase'], [-5, -99]]);
+        return 0.8;
+      },
+      camera(t, k) { const e = ease(k); lookFrom(mix3([-3.2, 0.75, -84.5], [-4.0, 0.95, -86.8], e), [-10.5, 2.0, -101], 46, -0.03); },
+    },
+
+    /** WAVE 7: across the Halving Bridge, into the machines holding the far side. */
+    p_bridge: {
+      fps: true, decrypt: 47,
+      setup() {
+        G.skipToWave(7); g.queue = []; quiet();
+        g.phase = 'intermission'; g.wave = 6;
+        place(g.player, 0.3, -114); face(0, 1.6, -136);
+        squad([[-3.5, -112.5], [3.5, -112], [0.5, -109.5]], 0);
+        pack([[-3, -136], [3.5, -138], [0.5, -142, 'sentinel', 2000], [-5.5, -140, 'phase'], [5.5, -134.5]]);
+        return 0;
+      },
+      begin() { g.startWave(7); g.queue = []; },
+      command(t, dt) {
+        const a = humanAim(dt, { k: 120, react: [0.2, 0.3] });
+        return { ...a, forward: 0.55, strafe: adad(t, 2.1) * 0.7, ads: t > 2.2 && t < 3.1 };
+      },
+    },
+
+    /** Cold Storage: sprint, slide into the vault yard, open up from the floor. */
+    p_cold: {
+      fps: true, decrypt: 53, floor: 50,
+      setup() {
+        G.skipToWave(8); g.queue = []; quiet();
+        place(g.player, 14, -141); g.player.yaw = 0; g.player.pitch = 0;
+        squad([[10.5, -138.5], [17.5, -138], [14.5, -136]], 0);
+        pack([[10.5, -158], [17, -160], [14, -163.5, 'phase'], [20, -156], [8.5, -162]]);
+        return 0;
+      },
+      command(t, dt) {
+        if (t < 0.9) return { forward: 1, sprint: true, crouchPressed: tap(t, 0.55), crouch: t > 0.55 };
+        return { ...humanAim(dt, { react: [0.1, 0.18] }), crouch: t < 1.4, strafe: t > 1.4 ? adad(t, 2.7, 1.1) : 0, forward: 0.15 };
+      },
+    },
+
+    /** Orphan Blocks: the Warden walks out of the smoke. */
+    p_warden: {
+      cine: true, decrypt: 58,
+      setup() {
+        G.skipToWave(9); g.queue = []; quiet();
+        place(g.player, -10, -166);
+        squad([[-13, -172], [-7, -172.5], [-10.5, -169.5]], 0);
+        holdSquad();
+        this.w = spawn('elite', -10, -190, { hp: 9000, yaw: Math.PI });
+        this.w.T = { ...this.w.T, speed: 0.8 };
+        spawn('grunt', -14.5, -188); spawn('grunt', -5.5, -189);
+        return 0.6;
+      },
+      camera(t, k) {
+        const e = ease(k), w = this.w.pos;
+        lookFrom(mix3([-6.4, 0.35, -176.5], [-7.0, 0.45, -177.6], e), [w.x, 2.6 + 0.2 * e, w.z], lerp(44, 38, e), 0.03);
+      },
+    },
+
+    /** WAVE 9: everything into the Warden. */
+    p_wardenfight: {
+      fps: true, decrypt: [62, 57], floor: 28, start: 90, dmg: 1.5,
+      setup() {
+        G.skipToWave(9); g.queue = []; quiet();
+        g.phase = 'intermission'; g.wave = 8;
+        place(g.player, -9.5, -169.5); face(-10, 2.5, -186);
+        squad([[-15, -165.5], [-4.5, -165], [-12.5, -163]], 0);
+        this.w = spawn('elite', -10, -184, { hp: 2600, yaw: Math.PI });
+        this.w.T = { ...this.w.T, speed: 1.0 };
+        spawn('grunt', -15, -183); spawn('phase', -4, -181); spawn('grunt', -6.5, -188);
+        return 0;
+      },
+      begin() { g.startWave(9); g.queue = []; },
+      before(t) {
+        // the Warden is the only target until it drops
+        if (t > 4.3 && this.w.alive) this.w.hp = Math.min(this.w.hp, 40);
+      },
+      command(t, dt) {
+        const w = this.w;
+        const a = humanAim(dt, { k: 120, react: [0.12, 0.2], cone: 0.09, pick: () => (w.alive ? [w] : g.enemies) });
+        return { ...a, strafe: adad(t, 2.5) * 0.8, forward: 0.2, jump: tap(t, 1.7) };
+      },
+    },
+
+    /** WAVE 10 at the Core Gate: through the arch, the core dead ahead. */
+    p_gate: {
+      fps: true, decrypt: 66,
+      setup() {
+        G.skipToWave(10); g.queue = []; quiet();
+        g.phase = 'intermission'; g.wave = 9;
+        place(g.player, 0.3, -190); g.player.yaw = 0; g.player.pitch = 0.05;
+        squad([[-3.5, -187.5], [3.5, -187], [0.5, -185]], 0);
+        pack([[-4, -213], [4, -215], [0.5, -219, 'sentinel', 2000], [-6.5, -217, 'phase']]);
+        return 0;
+      },
+      before(t) { if (tap(t, 0.15)) { g.startWave(10); g.queue = []; } },
+      command(t, dt) {
+        if (t < 1.4) { turnTo(dt, 0, 0.06, 4); return { forward: 1, sprint: true }; }
+        return { ...humanAim(dt, { react: [0.15, 0.25] }), forward: 0.35, strafe: adad(t, 2.4) * 0.8 };
+      },
+    },
+
+    /** QUANTUM SHIELD DOWN: the arena from the gate side. */
+    p_shield: {
+      cine: true, decrypt: 70,
+      setup() {
+        G.skipToWave(10); g.queue = []; quiet();
+        const c = g.core.pos;
+        place(g.player, c.x, c.z + 30);
+        squad([[c.x - 3.4, c.z + 14.5], [c.x + 3.8, c.z + 12], [c.x + 1.2, c.z + 16.5]], 0);
+        holdSquad();
+        g.teammates.forEach((m) => { m.findTarget = () => null; });
+        return 0.4;
+      },
+      before(t) {
+        if (tap(t, 0.5)) {
+          g.startCorePhase();
+          g.spawnT = 1e9;
+          g.fx.explosion(g.core.aimPoint, 3.2);
+          g.teammates.forEach((m) => { delete m.findTarget; });
+        }
+      },
+      camera(t, k) {
+        const c = g.core.pos, e = ease(k);
+        lookFrom(mix3([c.x - 9.5, 1.1, c.z + 15.5], [c.x - 7.6, 1.5, c.z + 12.6], e), [c.x, 4.6, c.z], 52, 0.02);
+      },
+    },
+
+    /** Everything into the core, Overcharged. */
+    p_corefps: {
+      fps: true, decrypt: [70, 62],
+      setup() {
+        G.skipToWave(11); g.spawnT = 1e9; quiet();
+        const c = g.core.pos;
+        g.core.shieldPower = 0;
+        place(g.player, c.x - 11.5, c.z + 3.5); face(c.x, 4.7, c.z);
+        squad([[c.x - 13.5, c.z], [c.x - 13, c.z + 7.5], [c.x - 15.5, c.z + 3.5]], -Math.PI / 2);
+        spawn('grunt', c.x - 3, c.z + 13); spawn('phase', c.x + 6, c.z + 9); spawn('grunt', c.x + 5, c.z - 8);
+        g.setOvercharge(true);
+        return 0;
+      },
+      command(t, dt) { return { ...aim(dt, { core: true, rate: 6, cone: 0.1 }), strafe: adad(t, 1.6) * 0.6 }; },
+      after() { g.core.hp = Math.max(g.core.hp, g.core.maxHp * 0.3); },
+    },
+
+    /** Round the dying core, the whole squad firing. */
+    p_orbit: {
+      cine: true, decrypt: 56,
+      setup() {
+        G.skipToWave(11); g.spawnT = 1e9; quiet();
+        const c = g.core.pos;
+        g.core.shieldPower = 0; g.core.hp = g.core.maxHp * 0.25;
+        place(g.player, c.x, c.z + 18);
+        squad([[c.x - 6, c.z + 9.5], [c.x + 7, c.z + 8], [c.x + 2.5, c.z + 12.5]]);
+        holdSquad();
+        spawn('grunt', c.x - 9, c.z - 6); spawn('phase', c.x + 8, c.z - 7); spawn('grunt', c.x + 10, c.z + 3);
+        return 1.2;
+      },
+      before(t) {
+        if (Math.floor(t / 0.8) !== Math.floor((t - DT) / 0.8)) {
+          const a = Math.random() * Math.PI * 2;
+          const at = g.core.aimPoint.clone().add(new V3(Math.cos(a) * 2.2, Math.random() * 2 - 1, Math.sin(a) * 2.2));
+          g.fx.explosion(at, 0.9 + Math.random() * 0.6);
+          g.audio.play('explosion', at, 0.7);
+        }
+      },
+      after() { g.core.hp = Math.max(g.core.hp, g.core.maxHp * 0.12); },
+      camera(t, k) {
+        const c = g.core.pos, a = lerp(1.15, 2.7, ease(k)), r = lerp(13.5, 11.5, k);
+        lookFrom([c.x + Math.cos(a) * r, lerp(1.6, 4.2, k), c.z + Math.sin(a) * r], [c.x, 4.2, c.z], 50);
+      },
+    },
+
+    /** The last burst: CORE DESTROYED. */
+    p_kill: {
+      fps: true, decrypt: 45,
+      setup() {
+        G.skipToWave(11); g.spawnT = 1e9; quiet();
+        const c = g.core.pos;
+        g.core.shieldPower = 0; g.core.hp = g.core.maxHp * 0.08;
+        place(g.player, c.x + 7.5, c.z + 11); face(c.x, 4.7, c.z);
+        squad([[c.x + 4, c.z + 12.5], [c.x + 10.5, c.z + 8], [c.x + 9.5, c.z + 13.5]]);
+        g.setOvercharge(true);
+        return 0;
+      },
+      command(t, dt) {
+        if (g.core.alive) return aim(dt, { core: true, rate: 6, cone: 0.1 });
+        const p = g.player;
+        p.pitch = damp(p.pitch, 0.4, 1.4, dt);
+        return { forward: -0.3 };
+      },
+      before(t) { if (t >= 1.3 && g.core.alive) { g.core.hp = 0; g.winSequence(); } },
+    },
   };
 
   /* ───────────── hooks ───────────── */
@@ -863,7 +1116,7 @@
   g.onEnd = () => {};
   // survival shots take real damage (scaled by shot.dmg) down to a floor
   const hurt = g.hurtPlayer.bind(g);
-  g.hurtPlayer = (amount, from) => hurt(amount * ((shot && shot.dmg) || 1), from);
+  g.hurtPlayer = (amount, from, who) => hurt(amount * ((shot && shot.dmg) || 1), from, who);
   g.updateWaves = () => {}; // waves are staged by hand
   g.teammates.forEach((m) => { m.damage = () => {}; }); // nobody goes down mid-shot
 
@@ -909,6 +1162,7 @@
     runTimers();
   };
 
+  let fog0 = null;
   window.__trailer = {
     shots: Object.keys(SHOTS),
     /** Stages a shot and runs its warm-up without rendering. */
@@ -916,6 +1170,10 @@
       shot = SHOTS[name];
       if (at) info = at;
       frames = count;
+      g.world.showAll = !!shot.showAll;
+      if (fog0 === null) fog0 = g.scene.fog.density;
+      g.scene.fog.density = fog0 * (shot.fog ?? 1);
+      g.player.god = true;
       const warm = shot.setup() || 0;
       if (shot.floor !== undefined) { g.player.god = false; if (shot.start) g.player.hp = shot.start; }
       // in first person the squad holds its marks, so nobody wanders across the line of fire
