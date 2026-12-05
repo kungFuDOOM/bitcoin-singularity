@@ -1,6 +1,6 @@
 // Paste the community coin contract address here.
 // The title-screen footer shows "CA: <address>" only when this is non-empty.
-export const COIN_CA = '';
+export const COIN_CA = 'D9QYM3FqVt1tygtXwvCc7YLEcpXsuyxMAUoccHEipump';
 
 /** Label text for a contract address. Null hides the footer placeholder. */
 export function coinCaText(address) {
