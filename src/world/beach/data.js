@@ -60,6 +60,9 @@ const AREAS = [
  * 0.6 s rate cap. Core reinforcements average 3.2 s apart (squads, see HARD.core.cadence), and
  * 121 numbered machines leave 26 spare under the 147 the server assumes.
  */
+// EASED OPENING (owner feedback: "ease it off a little"): only waves 1 and 2 (Cold Wallet Shore and Tank
+// Trap Flats) use HARD.ease below, multiplied onto the numbers in HARD. Waves 3 to 9 and the core use HARD
+// exactly as written, and machine counts in this table are untouched (anti-cheat). The smoke tool asserts it.
 const WAVES = [
   { grunt: 6, sentinel: 0, armored: 1, alive: 6 },
   { grunt: 7, sentinel: 1, armored: 2, alive: 7 },
@@ -81,6 +84,22 @@ export const HARD = {
   machine: { hp: 1.6, damage: 1.35, speed: 1.2, spread: 0.65, rest: 0.8, boltSpeed: 1.1, lead: [0.3, 0.9] },
   /** Veterans, on top of the above. */
   armored: { hp: 1.9, damage: 1.15, scale: 1.1, score: 1.6 },
+  /**
+   * The gentler opening: waves 1 and 2 only (never the core, never wave 3+). Resulting numbers on waves 1-2:
+   * machine hp 1.6 -> 1.36, damage 1.35 -> 1.15, speed 1.2 -> 1.14, spread 0.65 -> 0.78 (looser aim);
+   * MG damage 9 -> 6.5 a round with a tighter hit width (1.25 -> 1.0), barrages: first one 12 s -> 24 s (wave 2: 9-13 s),
+   * interval x1.25 (a wave has one shell each, so the count stays), ammo box 40 -> 50, 3 crates a break instead of 2,
+   * wave-clear top-up 120 -> 150, regen 15/s after 6 s -> 20/s after 5 s, wave-clear heal 60 -> 75. All still scarcer than the city.
+   */
+  ease: {
+    waves: 2,
+    hp: 0.85, damage: 0.85, speed: 0.95, spread: 1.2,
+    mgDamage: 0.72, mgHit: 1.0,
+    barrageFirst: 24, barrageSecond: [9, 13], barrageEvery: 1.25,
+    ammo: { box: 50, crates: 3, clear: 150 },
+    regen: { delay: 5, rate: 20 },
+    waveHeal: 75,
+  },
   /** Seconds between two machines of a wave. */
   spawnGap: [0.6, 1.0],
   /** Health comes back slower, and a cleared wave only patches the player up. */

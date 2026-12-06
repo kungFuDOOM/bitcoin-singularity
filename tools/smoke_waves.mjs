@@ -329,6 +329,80 @@ if (MAP === 'beach') {
   await draw('wounded-group');
   await pose(7.8, -41.4, 0.1, -0.3, false);
   await draw('wounded-at-seawall');
+  // every pose of wounded, close and from the front and three quarters: a stump belongs on the side of the coin, never on its face
+  // (by pose: lie = on the back, sit = propped or slumped against cover, drag = hauled out by a mate)
+  const around = async (name, [x, z], angle, dist = 3.4, keep = false) => {
+    // the nearest angle to the one asked for with nothing standing between the camera and the casualty
+    await page.evaluate(`(() => {
+      const g = window.__game, G = g.raw, p = g.player, tx = ${x}, tz = ${z}, boxes = G.world.collision.boxes;
+      const blocked = (px, pz) => {
+        for (let k = 0; k <= 14; k++) {
+          const sx = tx + (px - tx) * k / 14, sz = tz + (pz - tz) * k / 14, pad = k > 11 ? 0.9 : 0.2;
+          if (k > 1 && boxes.some((b) => b.kind !== 'void' && b.kind !== 'cliff' && b.maxy > 0.45 && b.miny < 1.4 && sx > b.minx - pad && sx < b.maxx + pad && sz > b.minz - pad && sz < b.maxz + pad)) return true;
+        }
+        return false;
+      };
+      let px = 0, pz = 0;
+      for (const off of [0, 25, -25, 50, -50, 80, -80, 115, -115, 150, -150, 180]) {
+        const a = (${angle} + off) * Math.PI / 180;
+        px = tx + Math.sin(a) * ${dist}; pz = tz + Math.cos(a) * ${dist};
+        if (!blocked(px, pz)) break;
+      }
+      G.reset(); G.state = 'playing'; G.wave = 1; G.phase = 'intermission'; G.timer = 9999; g.godMode(true);
+      G.teammates.forEach((t, i) => t.pos.set(300 + i, 0, 300));
+      const aim = () => { p.pos.set(px, 0, pz); const dx = tx - px, dz = tz - pz; p.yaw = Math.atan2(-dx, -dz); p.pitch = -Math.atan2(1.2, Math.hypot(dx, dz)); };
+      aim(); G.marker.update(null); g.tick(1 / 30, 8); aim(); g.tick(1 / 60, 1); aim();
+      G.teammates.forEach((t, i) => { t.model.root.visible = ${keep} && i === 1; });
+    })()`);
+    if (name) await draw(name);
+  };
+  const W = await page.evaluate('window.__game.wounded');
+  const want = [['crawl-lie-armR', 16, 'lie'], ['on-back-legR', 17, 'lie'], ['slumped-legR-wall', 23, 'sit'], ['sitting-legL-hedgehog', 2, 'sit'], ['sitting-armL-bags', 1, 'sit'], ['dragged', 15, 'drag']];
+  for (const [label, k, kind] of want) {
+    const [x, z, yaw, pk, missing] = W[k];
+    if (pk !== kind) failures.push(`wounded #${k} is ${pk}, the close-up wants ${kind}`);
+    const front = (yaw * 180) / Math.PI + (kind === 'lie' ? 180 : 0); // a hauled casualty is seen from the feet, clear of the one pulling
+    await around(`wounded-${label}-front`, [x, z], front);
+    await around(`wounded-${label}-3q`, [x, z], front + (kind === 'drag' ? 80 : 50), kind === 'drag' ? 4.4 : 3.4);
+    if (kind === 'drag') await around(`wounded-${label}-pair`, [x - Math.sin(yaw) * 1.4, z - Math.cos(yaw) * 1.4], front + 90, 5.4);
+  }
+  // downed AI squad mates with a lost limb, from the front, the side and three quarters
+  for (const loss of ['armL', 'legR', 'legL']) {
+    for (const [view, angle] of [['front', 0], ['side', 90], ['3q', 45]]) {
+      await around(null, [0, 4], angle, 3, true);
+      await page.evaluate(`(() => { const g = window.__game, t = g.teammates[1]; t.model.forceLoss = ${JSON.stringify(loss)}; t.pos.set(0, 0, 4); t.yaw = 0.2; t.hp = 0; t.downT = 999; g.tick(1 / 30, 30); t.model.root.visible = true; })()`);
+      await draw(`wounded-downed-${loss}-${view}`);
+      await page.evaluate("(() => { const g = window.__game, t = g.teammates[1]; t.revive(g.raw); delete t.model.forceLoss; g.tick(1 / 30, 2); })()");
+    }
+  }
+  // placement: no two casualties, limbs or hauled pairs share ground, and none lies inside cover
+  const place = await page.evaluate(`(() => {
+    const G = window.__game.raw, items = G.world.wounded.items, boxes = G.world.collision.boxes, W = 1.3, MIN = 1.6 * W, out = { n: items.length, close: [], inside: [], min: 1e9 };
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+      const a = items[i], b = items[j], d = Math.hypot(a.x - b.x, a.z - b.z);
+      if (a.group === b.group) { if (a.kind !== 'limb' && b.kind !== 'limb' && d < 0.8 * (a.r + b.r)) out.close.push(['pair', a.group, +d.toFixed(2)]); continue; }
+      out.min = Math.min(out.min, d);
+      if (d < MIN || d < a.r + b.r) out.close.push([a.group, a.kind, b.group, b.kind, +d.toFixed(2)]);
+    }
+    for (const a of items) for (const b of boxes) {
+      if (b.kind === 'cliff' || b.miny > 0.9) continue;
+      const pad = a.kind === 'limb' ? 0.2 : Math.min(a.r * 0.6, 0.5);
+      if (a.x > b.minx - pad && a.x < b.maxx + pad && a.z > b.minz - pad && a.z < b.maxz + pad) out.inside.push([a.group, a.kind, b.kind, +a.x.toFixed(1), +a.z.toFixed(1)]);
+    }
+    // a squad mate going down on top of a casualty slides clear
+    const t = G.teammates[0], at = items[0];
+    t.pos.set(at.x + 0.2, 0, at.z + 0.1); G.world.settleDowned(t.pos, []);
+    out.settled = Math.hypot(t.pos.x - at.x, t.pos.z - at.z);
+    return out;
+  })()`);
+  console.log(`wounded placement: ${place.n} footprints, closest ${place.min.toFixed(2)} m apart (>= ${(1.6 * 1.3).toFixed(2)}), ${place.close.length} too close, ${place.inside.length} inside cover, a squad mate going down on a casualty slides to ${place.settled.toFixed(2)} m`);
+  if (place.close.length) failures.push(`wounded too close: ${JSON.stringify(place.close)}`);
+  if (place.inside.length) failures.push(`wounded inside cover: ${JSON.stringify(place.inside)}`);
+  if (!(place.settled >= 2)) failures.push(`a downed squad mate stays on a casualty (${place.settled})`);
+  // the top-down view that shows the placement
+  await page.evaluate('window.__game.overview(true)');
+  await draw('wounded-topdown');
+  await page.evaluate('window.__game.overview(false)');
   await viewmodel(true);
   const limbs = await page.evaluate('window.__game.wounded.filter((w) => w[4]).length');
   console.log('wounded missing a limb:', limbs);
@@ -458,6 +532,26 @@ for (const [w, h] of [[1280, 720], [844, 390]]) {
   const serious = clash.filter(([a, b]) => ['outside', 'danger'].includes(a) || b === 'danger' || (a.startsWith('banner') && ['mission', 'minimap', 'compass', 'decrypt', 'tally'].includes(b)));
   if (serious.length) failures.push(`hud ${w}x${h}: ${JSON.stringify(serious)}`);
 }
+// waves 3+ of the beach keep the brutal numbers, the city has no ease at all, and machine counts are as designed
+const numbers = await page.evaluate(`(() => {
+  const g = window.__game, G = g.raw, hard = G.map.hard;
+  const out = { hard: !!hard, counts: G.map.waves.map((w) => w.grunt + (w.phase || 0) + w.sentinel + (w.elite || 0)) };
+  if (hard) {
+    G.reset(); G.state = 'playing';
+    for (const wave of [1, 2, 3, 9]) { G.wave = wave; G.phase = 'wave'; out['ease' + wave] = !!G.ease; }
+    G.wave = 10; G.phase = 'core'; out.easeCore = !!G.ease;
+    out.machine = hard.machine; out.mg = [hard.mg.damage, hard.mg.width]; out.barrage = [hard.barrage.first, hard.barrage.shells.join(), hard.barrage.every.join()];
+  }
+  return out;
+})()`);
+console.log('numbers', JSON.stringify(numbers));
+if (MAP === 'beach') {
+  const want = { ease1: true, ease2: true, ease3: false, ease9: false, easeCore: false };
+  for (const [k, v] of Object.entries(want)) if (numbers[k] !== v) failures.push(`ease ${k} is ${numbers[k]}, want ${v}`);
+  if (JSON.stringify(numbers.counts) !== JSON.stringify([6, 8, 10, 12, 14, 16, 17, 18, 20])) failures.push(`beach machine counts changed: ${numbers.counts}`);
+  const m = numbers.machine;
+  if (m.hp !== 1.6 || m.damage !== 1.35 || m.speed !== 1.2 || m.spread !== 0.65 || numbers.mg[0] !== 9) failures.push(`beach base (wave 3+) numbers changed: ${JSON.stringify(numbers)}`);
+} else if (numbers.hard) failures.push('the city must have no hard table');
 await page.size(1280, 720);
 
 // the map choice: remembered between visits, and a ?map= link only overrides it for that visit

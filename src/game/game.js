@@ -84,6 +84,14 @@ export class Game {
   }
 
   /** Numbered waves on this map; the core fight comes after the last. */
+  /** HARD.ease while the gentle opening applies (waves 1-2 and the break leading into wave 2), else null. */
+  get ease() {
+    const hard = this.map.hard;
+    if (!hard) return null;
+    const n = hard.ease.waves;
+    return (this.phase === 'wave' ? this.wave <= n : this.phase === 'intermission' && this.wave < n) ? hard.ease : null;
+  }
+
   get waveCount() { return this.map.waves.length; }
 
   /** Moves the match to another map, whose world is already built. The old world must be disposed. */
@@ -307,7 +315,7 @@ export class Game {
       if (gap([at.x, at.z]) <= 24) at.set(spot[0], 0, spot[1]);
     }
     const toughness = 1 + Math.max(0, this.wave - 1) * HP_PER_WAVE;
-    const e = new Enemy(this.scene, this.M, type, at, toughness * (type === 'elite' ? this.map.waves[this.wave - 1]?.eliteHp || 1 : 1), { hard: this.map.hard, armored, field: this.map.id === 'beach' });
+    const e = new Enemy(this.scene, this.M, type, at, toughness * (type === 'elite' ? this.map.waves[this.wave - 1]?.eliteHp || 1 : 1), { hard: this.map.hard, armored, field: this.map.id === 'beach', eased: !!this.ease });
     this.world.robots?.add(e.model);
     this.world.collision.resolve(e.pos, e.radius);
     this.enemies.push(e);
@@ -601,7 +609,7 @@ export class Game {
     const mesh = new THREE.Mesh(this.pickupGeo, this.pickupMat);
     mesh.position.set(pos.x, 0.5, pos.z);
     this.scene.add(mesh);
-    const k = { type: 'ammo', mesh, life };
+    const k = { type: 'ammo', mesh, life, box: this.map.hard ? (this.ease?.ammo.box ?? this.map.hard.ammo.box) : 60 };
     this.pickups.push(k);
     return k;
   }
@@ -613,7 +621,7 @@ export class Game {
     const next = this.area;
     // these last through the break and well into the wave
     const hard = this.map.hard;
-    for (const [x, z] of hard ? next.ammo.slice(0, hard.ammo.crates) : next.ammo) {
+    for (const [x, z] of hard ? next.ammo.slice(0, this.ease?.ammo.crates ?? hard.ammo.crates) : next.ammo) {
       const { mesh } = this.dropAmmo({ x, z }, BREAK + 30);
       mesh.scale.setScalar(1.35);
       mesh.add(this.crateTag.create());
@@ -695,7 +703,7 @@ export class Game {
       k.mesh.position.y = 0.5 + Math.sin(this.time * 3 + k.life) * 0.1;
       const taker = humans.find((h) => h.alive && h.reserve < 270 && gap(h) < 1.3);
       if (taker) {
-        const box = this.map.hard?.ammo.box ?? 60;
+        const box = k.box;
         taker.reserve = Math.min(270, taker.reserve + box);
         this.audioFor(taker).play('pickup');
         this.hudFor(taker).popup(`+${box}`, 'AMMO', 'ammo');
@@ -776,13 +784,13 @@ export class Game {
         this.pushDecryption(DECRYPT.waveClear);
         this.hud.popup(500 * this.wave, 'WAVE BONUS');
         if (!this.player.alive) this.reviveHuman(this.player);
-        const rounds = hard ? hard.ammo.clear : 180;
+        const rounds = hard ? (this.ease?.ammo.clear ?? hard.ammo.clear) : 180;
         this.player.reserve = Math.max(this.player.reserve, rounds);
-        this.player.hp = hard ? Math.min(this.player.maxHp, this.player.hp + hard.waveHeal) : this.player.maxHp;
+        this.player.hp = hard ? Math.min(this.player.maxHp, this.player.hp + (this.ease?.waveHeal ?? hard.waveHeal)) : this.player.maxHp;
         for (const t of this.teammates) {
           if (!t.alive) t.revive(this);
           const human = t.kind === 'player';
-          t.hp = hard && human ? Math.min(t.maxHp, t.hp + hard.waveHeal) : t.maxHp;
+          t.hp = hard && human ? Math.min(t.maxHp, t.hp + (this.ease?.waveHeal ?? hard.waveHeal)) : t.maxHp;
           if (human) t.reserve = Math.max(t.reserve, rounds);
         }
         if (this.wave >= this.waveCount) this.startCorePhase();

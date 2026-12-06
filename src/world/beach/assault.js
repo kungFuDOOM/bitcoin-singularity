@@ -99,8 +99,8 @@ export class Assault {
       this.stage = stage;
       this.clock = 0;
       const opening = game.wave <= 1;
-      this.mgT = opening ? hard.mg.first : rand(2.5, 4.5);
-      this.shellT = opening ? hard.barrage.first : rand(5, 8);
+      this.mgT = opening ? hard.mg.first : rand(2.5, 4.5); // still nothing in the first 7 s of wave 1
+      this.shellT = opening ? (game.ease?.barrageFirst ?? hard.barrage.first) : game.ease ? rand(...hard.ease.barrageSecond) : rand(5, 8);
     }
     if (!fighting) { this.warn(game, ''); return; }
     this.clock += dt;
@@ -135,7 +135,7 @@ export class Assault {
     }
     this.shellT -= dt;
     if (this.shellT <= 0 && i >= 0) {
-      this.shellT = barrage.every[i] * rand(0.85, 1.15);
+      this.shellT = barrage.every[i] * (game.ease?.barrageEvery ?? 1) * rand(0.85, 1.15);
       this.salvo(game, barrage.shells[i]);
     }
   }
@@ -290,13 +290,13 @@ export class Assault {
     if (Math.hypot(p.pos.x - x, p.pos.z - z) < 4) game.quake(_end, 0.32, 8);
     if (game.mirror) return;
     for (const a of this.fighters(game)) {
-      if (Math.hypot(a.pos.x - x, a.pos.z - z) > 1.25) continue;
+      if (Math.hypot(a.pos.x - x, a.pos.z - z) > (game.ease?.mgHit ?? 1.25)) continue;
       const taken = l.taken.get(a) || 0;
       if (taken >= mg.most) continue;
       exposed(a, _body);
       // behind a hedgehog, a sandbag wall or the seawall, the round stops there
       if (!this.collision.visible(this.muzzle(n, _body, _eye), _body)) continue;
-      const damage = Math.min(mg.most - taken, mg.damage * rand(0.8, 1.15));
+      const damage = Math.min(mg.most - taken, mg.damage * (game.ease?.mgDamage ?? 1) * rand(0.8, 1.15));
       l.taken.set(a, taken + damage);
       if (a.kind === 'player') game.hurtPlayer(damage, _at.set(n.x, n.y, n.z), a, true);
       else a.damage(game, damage);

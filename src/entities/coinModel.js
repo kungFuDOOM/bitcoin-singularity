@@ -333,6 +333,8 @@ export function setLimbLoss(model, M, def, down) {
       const made = (model.variants ||= {});
       if (!made[kind]) {
         made[kind] = createCoin(M, { ...def, missing: kind, rifle: false });
+        // flat on the back the legs fall open to either side, so neither the stump nor a boot points at whoever looks down the body
+        made[kind].legs.forEach((leg, i) => leg.rotation.set(0.22, 0, (i ? 1 : -1) * 0.62));
         model.root.add(made[kind].root);
       }
       model.variant = made[kind];
