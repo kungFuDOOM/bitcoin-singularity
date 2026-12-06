@@ -172,6 +172,11 @@ district's name and wave number on screen. A Warden walks out in front of the Co
 WAVE 10, the shield coming down and CORE DESTROYED. The end card points to playbvs.xyz and
 mentions 4-player online co-op.
 
+`trailer/bitcoin-vs-the-singularity-hash-beach-trailer.mp4` (about 55 seconds) is the HASH BEACH
+map, "Operation Genesis Block": the landing craft running in, the ramp dropping on WAVE 1, then
+the push up the beach through every sector under machine-gun lanes and barrages, a Warden on
+Halving Hill, the Core Bunker and the core fight.
+
 `trailer/bitcoin-vs-the-singularity-gameplay-trailer.mp4` is a 30-second cut that is nearly all
 first-person play: it opens on a sprint into a Quantum Overcharge cell as WAVE 3 drops, then
 East Block, a Sentinel, WAVE 5, Phase Drones, the shield coming down and CORE DESTROYED, with a
@@ -189,6 +194,7 @@ node tools/trailer/make_trailer.cjs                            # full render, ab
 node tools/trailer/make_trailer.cjs --cut gameplay --workers 3 # the 30-second gameplay cut, about 25 minutes
 node tools/trailer/make_trailer.cjs --cut survival --workers 3 # the 30-second survival cut, about 25 minutes
 node tools/trailer/make_trailer.cjs --cut push --workers 4     # the ten-waves cut, about an hour
+node tools/trailer/make_trailer.cjs --cut beach --workers 4    # the HASH BEACH cut, about an hour
 ```
 
 The cuts (score, shot list, district cards, kicker lines, end card) are `CUTS` in `make_trailer.cjs`.

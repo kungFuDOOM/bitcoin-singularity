@@ -72,7 +72,7 @@ const CUTS = {
     ],
     kickers: (c) => [
       [0.5, 3.75, 'Operation<br /><em>Genesis Block</em>', ''],
-      [c.s.b_pillbox[0] + 0.15, c.s.b_pillbox[1] - 0.05, 'Brutal.<br />Bring a <em>squad</em>', 'red'],
+      [c.s.b_pillbox[0] + 2.55, c.s.b_pillbox[1] + 0.15, 'Brutal.<br />Bring a <em>squad</em>', 'red'], // after the district card
     ],
   },
   /** 50 s: the push north through all ten districts, a Warden, the core. Labels name each district. */
