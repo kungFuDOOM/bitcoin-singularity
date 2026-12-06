@@ -49,10 +49,17 @@ export class ActorShadows {
     scene.add(this.mesh);
   }
 
-  update(actors, collision) {
-    let n = 0;
+  /** Pools under everyone still standing. */
+  update(squad, machines, collision) {
+    const n = this.add(machines, collision, this.add(squad, collision, 0));
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  add(actors, collision, n) {
     for (const a of actors) {
       if (n >= this.max) break;
+      if (!a.alive) continue;
       const { x, y, z } = a.pos;
       const floor = collision.floorAt(x, z, y + 0.05, 0.3);
       const lift = Math.max(0, y - floor);
@@ -61,8 +68,7 @@ export class ActorShadows {
       this.m.makeScale(s, 1, s).setPosition(x, floor + 0.045, z);
       this.mesh.setMatrixAt(n++, this.m);
     }
-    this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    return n;
   }
 }
 

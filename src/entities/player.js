@@ -17,6 +17,9 @@ export const RELOAD = {
 const smooth = (t) => t * t * (3 - 2 * t);
 
 export class Player extends Actor {
+  /** How hard the quakes land: less on phones and for those who ask for less motion (main.js). */
+  quakeScale = 1;
+
   constructor() {
     super('player', 'coin', 100, 0.38);
     this.reset();
@@ -31,6 +34,7 @@ export class Player extends Actor {
     this.fireT = 0; this.fireBuffer = 0; this.sinceHit = 99; this.sinceShot = 9; this.burstShots = 0;
     this.eye = 1.5; this.bobPhase = 0; this.moveAmount = 0;
     this.spread = 0; this.bloom = 0; this.ads = 0; this.adsT = 0; this.shake = 0;
+    this.quake = 0; // from shells, nests and machines blowing up close by (HASH BEACH)
     // recoil: the target is what shots add to, the view chases it
     this.kickP = 0; this.kickY = 0; this.recP = 0; this.recY = 0; this.punch = 0;
     this.sprinting = false; this.sprintOut = 0; this.sprintLock = false; this.lockMoved = false; this.sprintBlock = false; this.wantedSprint = false;
@@ -157,7 +161,8 @@ export class Player extends Actor {
     this.shake = Math.max(0, this.shake - dt * 2.5);
 
     this.sinceHit += dt;
-    if (this.sinceHit > 4.5 && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + 24 * dt);
+    const regen = game.map?.hard?.regen;
+    if (this.sinceHit > (regen?.delay ?? 4.5) && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + (regen?.rate ?? 24) * dt);
 
     if (this.overT > 0) {
       this.overT = Math.max(0, this.overT - dt);
@@ -202,8 +207,9 @@ export class Player extends Actor {
     this.punch = damp(this.punch, 0, 16, dt);
 
     // emergency resupply so a run can never soft-lock
+    const scarce = game.map?.hard?.ammo;
     this.dryT = this.reserve === 0 && this.ammo < 10 ? this.dryT + dt : 0;
-    if (this.dryT > 4) { this.reserve = 90; this.dryT = 0; game.hud.toast('HODL', 'Catch! Fresh mags.'); game.audio.play('pickup'); }
+    if (this.dryT > (scarce?.emergencyWait ?? 4)) { this.reserve = scarce?.emergency ?? 90; this.dryT = 0; game.hud.toast('HODL', 'Catch! Fresh mags.'); game.audio.play('pickup'); }
   }
 
   reload() {
@@ -267,7 +273,13 @@ export class Player extends Actor {
       this.pos.y + this.eye + Math.abs(Math.sin(this.bobPhase)) * 0.05 * bob - this.dipView * 0.2 - fall * (this.eye - 0.35),
       this.pos.z - Math.sin(this.yaw) * side,
     );
-    const sh = this.shake * this.shake * 0.018;
+    this.quake = Math.max(0, this.quake - dt * 1.7);
+    const jolt = this.quake * this.quake * this.quakeScale;
+    if (jolt > 0) {
+      camera.position.x += Math.sin(time * 39) * jolt * 0.09;
+      camera.position.y += Math.sin(time * 57 + 1) * jolt * 0.11;
+    }
+    const sh = this.shake * this.shake * 0.018 + jolt * 0.04;
     camera.rotation.set(
       this.aimPitch + Math.sin(time * 61) * sh - this.dipView * 0.05,
       this.aimYaw + Math.sin(time * 47) * sh,

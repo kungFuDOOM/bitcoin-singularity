@@ -109,6 +109,27 @@ export class Audio {
         this.tone(o, { type: 'sawtooth', f0: rand(1500, 1900), f1: 180, dur: 0.22, gain: 0.35 });
         this.tone(o, { type: 'square', f0: 900, f1: 90, dur: 0.16, gain: 0.16 });
         break;
+      // the beach: a shell landing, a gun up in the bluffs, and the ramps going down
+      case 'shell':
+        this.burst(o, { f0: 500, f1: 60, dur: 0.7, gain: 1.1 });
+        this.tone(o, { f0: 70, f1: 30, dur: 0.55, gain: 0.9 });
+        break;
+      case 'whistle':
+        this.tone(o, { type: 'sine', f0: 2300, f1: 520, dur: 1.5, gain: 0.3 });
+        this.tone(o, { type: 'triangle', f0: 2340, f1: 540, dur: 1.5, gain: 0.12 });
+        break;
+      case 'mgwarn':
+        for (const delay of [0, 0.18, 0.36]) this.tone(o, { type: 'square', f0: 1250, f1: 1180, dur: 0.09, gain: 0.2, delay });
+        this.burst(o, { type: 'bandpass', f0: 2200, f1: 900, dur: 0.12, gain: 0.6, q: 6, delay: 0.55 });
+        break;
+      case 'mg':
+        for (let i = 0; i < 6; i++) this.burst(o, { type: 'bandpass', f0: rand(900, 1300), f1: 260, dur: 0.07, gain: 0.55, delay: i * 0.085 });
+        break;
+      case 'ramp':
+        this.tone(o, { type: 'sawtooth', f0: 210, f1: 55, dur: 0.75, gain: 0.22 });
+        this.burst(o, { type: 'bandpass', f0: 2400, f1: 500, dur: 0.6, gain: 0.5, q: 4 });
+        this.burst(o, { f0: 700, f1: 60, dur: 0.4, gain: 1, delay: 0.7 });
+        break;
       case 'explosion':
         this.burst(o, { f0: 2600, f1: 60, dur: 1.1, gain: 1.2 });
         this.tone(o, { f0: 95, f1: 28, dur: 0.8, gain: 1.1 });
@@ -188,7 +209,8 @@ export class Audio {
     Object.assign(this.listener, listener);
     if (!this.ctx || this.ctx.state !== 'running') return;
     const d = Math.hypot(listener.x - corePos.x, listener.z - corePos.z);
-    this.hum.gain.value = coreAlive ? 0.3 / (1 + (d / 12) ** 2) : 0;
+    const hum = coreAlive ? 0.3 / (1 + (d / 12) ** 2) : 0;
+    if (hum !== this.humLevel) this.hum.gain.value = this.humLevel = hum;
     this.rumbleT -= dt;
     if (this.rumbleT < 0) {
       this.rumbleT = rand(4, 11);

@@ -34,11 +34,19 @@ function createTracerMesh() {
   return mesh;
 }
 
+/** Marks the first `count` instances of an attribute for upload. */
+function upload(attribute, count) {
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, count * attribute.itemSize);
+  attribute.needsUpdate = true;
+}
+
 /** Pooled camera-facing particles drawn in a single instanced call. */
 class Particles {
   constructor(max, texture, additive, cells = 1) {
     this.max = max;
     this.list = [];
+    this.spare = []; // dead particles, reused
     const g = new THREE.InstancedBufferGeometry();
     const q = new THREE.PlaneGeometry(1, 1);
     g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv);
@@ -80,11 +88,15 @@ class Particles {
   }
 
   emit(p) {
-    if (this.list.length >= this.max) this.list.shift();
-    this.list.push({
-      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, age: 0, s0: 1, s1: 1, a: 1, fadeIn: 0.05,
-      r: 1, g: 1, b: 1, rot: rand(TAU), spin: 0, grav: 0, drag: 0, cell: 0, ...p,
-    });
+    const q = (this.list.length >= this.max ? this.list.shift() : this.spare.pop()) || {};
+    const rot = rand(TAU); // drawn even when `p` brings its own
+    q.x = p.x ?? 0; q.y = p.y ?? 0; q.z = p.z ?? 0;
+    q.vx = p.vx ?? 0; q.vy = p.vy ?? 0; q.vz = p.vz ?? 0;
+    q.life = p.life ?? 1; q.age = p.age ?? 0;
+    q.s0 = p.s0 ?? 1; q.s1 = p.s1 ?? 1; q.a = p.a ?? 1; q.fadeIn = p.fadeIn ?? 0.05;
+    q.r = p.r ?? 1; q.g = p.g ?? 1; q.b = p.b ?? 1;
+    q.rot = p.rot ?? rot; q.spin = p.spin ?? 0; q.grav = p.grav ?? 0; q.drag = p.drag ?? 0; q.cell = p.cell ?? 0;
+    this.list.push(q);
   }
 
   update(dt) {
@@ -93,7 +105,7 @@ class Particles {
     for (let i = 0; i < L.length; i++) {
       const p = L[i];
       p.age += dt;
-      if (p.age >= p.life) continue;
+      if (p.age >= p.life) { this.spare.push(p); continue; }
       p.vy -= p.grav * dt;
       const k = Math.exp(-p.drag * dt);
       p.vx *= k; p.vy *= k; p.vz *= k;
@@ -109,14 +121,14 @@ class Particles {
     }
     L.length = n;
     this.mesh.geometry.instanceCount = n;
-    for (const a of [this.aPos, this.aCol, this.aDat]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+    if (!n) return; // nothing to upload, and an empty range would upload the lot
+    upload(this.aPos, n); upload(this.aCol, n); upload(this.aDat, n);
   }
 }
 
 export class FX {
   constructor(scene, fires) {
     this.scene = scene;
-    this.fires = fires;
     this.glowTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(255,255,255,.75)'], [1, 'rgba(255,255,255,0)']]);
     this.smoke = new Particles(900, smokeTexture(), false);
     this.glow = new Particles(1600, this.glowTex, true);
@@ -153,12 +165,31 @@ export class FX {
     });
     this.ci = 0;
 
-    this.debris = [];
+    /** Wreckage of destroyed machines; hung here once its materials exist. */
+    this.gibs = null;
     // fixed light pool: adding lights at runtime would recompile every shader
     this.lights = Array.from({ length: 3 }, () => { const l = new THREE.PointLight(0xffffff, 0, 16, 1.8); scene.add(l); return { l, life: 0, max: 1, power: 0 }; });
     this.emitT = 0;
     this.ambientT = 0;
+    /** The colour of the haze drifting about, which each map sets. */
+    this.haze = [0.42, 0.27, 0.19];
+    this.setMap(fires);
+  }
+
+  /** Forgets everything in flight and lights the fires of a map, already burning. */
+  setMap(fires, haze = this.haze) {
+    this.fires = fires;
+    this.haze = haze;
+    this.clear();
+    for (const pool of [this.smoke, this.flame, this.glow, this.code]) {
+      pool.spare.push(...pool.list);
+      pool.list.length = 0;
+      pool.mesh.geometry.instanceCount = 0;
+    }
+    for (const s of this.shells) { s.life = 0; s.m.visible = false; }
+    for (const s of this.lights) { s.life = 0; s.l.intensity = 0; }
     this.eye = { z: 40 }; // fires far up or down the map from here are not fed
+    this.emitT = this.ambientT = 0;
     for (let i = 1; i <= 160; i++) this.fireStep(0.07, i * 0.07);
   }
 
@@ -263,8 +294,12 @@ export class FX {
 
   /** One floating hex/key glyph, cyan or violet unless coloured. */
   glyph(p) {
-    const [r, g, b] = p.color || (Math.random() < 0.55 ? CYAN : VIOLET);
-    this.code.emit({ cell: (Math.random() * GLYPH_CELLS * GLYPH_CELLS) | 0, rot: 0, life: 0.7, s0: 0.2, s1: 0.16, fadeIn: 0.08, r, g, b, ...p });
+    const tint = p.color || (Math.random() < 0.55 ? CYAN : VIOLET);
+    const cell = (Math.random() * GLYPH_CELLS * GLYPH_CELLS) | 0; // drawn even when `p` brings its own
+    // the defaults are filled into `p` itself, which `emit` only reads
+    p.cell ??= cell; p.rot ??= 0; p.life ??= 0.7; p.s0 ??= 0.2; p.s1 ??= 0.16; p.fadeIn ??= 0.08;
+    p.r ??= tint[0]; p.g ??= tint[1]; p.b ??= tint[2];
+    this.code.emit(p);
   }
 
   /** The glitchy burst of something phasing in or out. */
@@ -308,22 +343,6 @@ export class FX {
     s.m.position.copy(pos); s.v.copy(vel); s.life = 1.4; s.m.visible = true;
   }
 
-  /** Turns meshes into tumbling rigid debris (robot death). */
-  shatter(parts, center, force) {
-    for (const obj of parts) {
-      this.scene.attach(obj);
-      const out = obj.getWorldPosition(_out).sub(center);
-      out.y += 0.3;
-      const v = out.clone().normalize().multiplyScalar(rand(1, 3.5)).addScaledVector(force, rand(1, 3.5));
-      v.y += rand(1, 3.5);
-      this.debris.push({
-        obj, life: rand(5, 7), floor: 0.14, v,
-        w: new THREE.Vector3(rand(-7, 7), rand(-7, 7), rand(-7, 7)),
-      });
-    }
-    while (this.debris.length > 120) this.scene.remove(this.debris.shift().obj);
-  }
-
   fireStep(dt, preAge = 0) {
     this.emitT += dt;
     if (this.emitT < (this.density < 1 ? 0.085 : 0.065)) return;
@@ -364,7 +383,7 @@ export class FX {
     if (this.ambientT < 0.05 / this.density) return;
     this.ambientT = 0;
     this.glow.emit({ x: center.x + rand(-16, 16), y: rand(0.2, 7), z: center.z + rand(-16, 16), vx: rand(0.3, 1.2), vy: rand(-0.1, 0.45), vz: rand(-0.3, 0.3), life: rand(2, 4), s0: 0.035, s1: 0.02, fadeIn: 0.3, r: 3, g: 1.3, b: 0.4 });
-    if (Math.random() < 0.2) this.smoke.emit({ x: center.x + rand(-28, 28), y: rand(0.5, 2), z: center.z + rand(-28, 28), vx: rand(0.3, 0.9), life: rand(5, 8), s0: 3, s1: 7, a: 0.12, fadeIn: 0.4, r: 0.42, g: 0.27, b: 0.19 });
+    if (Math.random() < 0.2) this.smoke.emit({ x: center.x + rand(-28, 28), y: rand(0.5, 2), z: center.z + rand(-28, 28), vx: rand(0.3, 0.9), life: rand(5, 8), s0: 3, s1: 7, a: 0.12, fadeIn: 0.4, r: this.haze[0], g: this.haze[1], b: this.haze[2] });
   }
 
   update(dt, center) {
@@ -392,20 +411,7 @@ export class FX {
       if (c.m.position.y < 0.03) { c.m.position.y = 0.03; c.v.y = Math.abs(c.v.y) * 0.35; c.v.x *= 0.6; c.v.z *= 0.6; c.w.multiplyScalar(0.5); }
       if (c.life <= 0) c.m.visible = false;
     }
-    this.debris = this.debris.filter((d) => {
-      d.life -= dt;
-      d.v.y -= 11 * dt;
-      d.obj.position.addScaledVector(d.v, dt);
-      d.obj.rotation.x += d.w.x * dt; d.obj.rotation.y += d.w.y * dt; d.obj.rotation.z += d.w.z * dt;
-      if (d.life > 1.2) {
-        if (d.obj.position.y < d.floor) {
-          d.obj.position.y = d.floor;
-          d.v.y = Math.abs(d.v.y) * 0.3; d.v.x *= 0.6; d.v.z *= 0.6; d.w.multiplyScalar(0.55);
-        }
-      } else { d.v.set(0, 0, 0); d.w.set(0, 0, 0); d.obj.position.y -= dt * 0.4; }
-      if (d.life <= 0) { this.scene.remove(d.obj); return false; }
-      return true;
-    });
+    this.gibs?.update(dt);
     for (const s of this.lights) {
       s.life = Math.max(0, s.life - dt);
       s.l.intensity = s.power * (s.life / s.max);
@@ -413,8 +419,7 @@ export class FX {
   }
 
   clear() {
-    for (const d of this.debris) this.scene.remove(d.obj);
-    this.debris.length = 0;
+    this.gibs?.clear();
     this.code.list.length = 0;
     for (const m of this.decals) m.visible = false;
     for (const c of this.chunks) c.m.visible = false;

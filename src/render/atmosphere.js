@@ -16,7 +16,12 @@ export const HAZE_GLSL = `
     float a = dot(d.xz / max(length(d.xz), 1e-4), s) * 0.5 + 0.5;
     vec3 cool = mix(base, ${vec(new THREE.Color(0x4b5266))}, 0.62);
     vec3 col = mix(cool, base, smoothstep(0.0, 0.6, a));
-    return mix(col, ${vec(new THREE.Color(0xc4693a))}, a * a * a * 0.85);
+    vec3 warm = mix(col, ${vec(new THREE.Color(0xc4693a))}, a * a * a * 0.85);
+    // a blue-grey fog colour (the beach's overcast dawn) keeps its own hue, with a faint pale glow to the north-east
+    float dusk = clamp((base.r - base.b) * 40.0, 0.0, 1.0);
+    float g = max(dot(d.xz / max(length(d.xz), 1e-4), vec2(0.42, -0.9075)), 0.0);
+    vec3 grey = mix(base, ${vec(new THREE.Color(0xc9b9a6))}, g * g * g * g * 0.42);
+    return mix(grey, warm, dusk);
   }`;
 
 /*

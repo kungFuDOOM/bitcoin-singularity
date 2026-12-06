@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import './ui/style.css';
 import { Pipeline } from './render/pipeline.js';
-import { makeMaterials } from './render/textures.js';
+import { warmUp } from './render/warmup.js';
+import { makeMaterials, filterTexture, setAnisotropy } from './render/textures.js';
 import { FX } from './render/fx.js';
 import { Viewmodel } from './render/viewmodel.js';
-import { World, FIRES, RANGES } from './world/world.js';
-import { WAVE_COUNT } from './game/waves.js';
+import { RANGES } from './world/world.js';
+import { MAPS, MAP_IDS, isMap, savedMap, saveMap } from './world/maps.js';
+import { Gibs } from './entities/gibs.js';
+import { setLimbLoss } from './entities/coinModel.js';
 import { createSky } from './world/sky.js';
 import { ActorShadows } from './world/atmosFx.js';
 import { makeCharacterMaterials } from './entities/materials.js';
@@ -35,8 +38,7 @@ async function loadAssets() {
   const load = async (file, srgb = true) => {
     const t = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/${file}`);
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
-    return t;
+    return filterTexture(t);
   };
   const [coinFace, robotFace, robotGlow] = await Promise.all([load('coin_face.jpg'), load('robot_face.png'), load('robot_glow.jpg')]);
   return { coinFace, robotFace, robotGlow };
@@ -44,7 +46,8 @@ async function loadAssets() {
 
 async function boot() {
   const canvas = $('game');
-  const pipeline = new Pipeline(canvas);
+  // the test and screenshot presets always open Auto on its top rung
+  const pipeline = new Pipeline(canvas, { guess: !params.has('shot') && !params.has('autostart') });
   const assets = await loadAssets();
 
   const scene = new THREE.Scene();
@@ -57,7 +60,9 @@ async function boot() {
   envScene.add(createSky());
   const envMap = pmrem.fromScene(envScene, 0.02, 0.1, 500).texture;
   scene.environment = envMap;
-  scene.environmentIntensity = 0.65;
+  /** The map being played: ?map= for tests, otherwise the one last picked. */
+  let map = MAPS[isMap(params.get('map')) ? params.get('map') : savedMap()];
+  scene.environmentIntensity = map.envIntensity;
 
   // metals get extra soft boxes so chrome stays readable against the dusk
   for (const [color, x, y, z, w, h] of [[0x9fb6e8, 60, 45, 60, 55, 30], [0xffb070, -80, 25, 30, 25, 50], [0xdfe6ff, 0, 90, 20, 60, 25], [0xff3a22, -10, 30, -90, 30, 30]]) {
@@ -68,23 +73,36 @@ async function boot() {
   }
   const metalEnv = pmrem.fromScene(envScene, 0.02, 0.1, 500).texture;
 
-  const world = new World(scene, mats);
-  const fx = new FX(scene, FIRES);
+  const fx = new FX(scene, map.fires);
   const M = makeCharacterMaterials(assets, mats, metalEnv);
   M.glowTex = fx.glowTex;
+  let world = new map.World(scene, mats, M);
+  fx.setMap(map.fires, map.haze);
+  fx.gibs = new Gibs(scene, M, fx);
+  fx.gibs.collision = world.collision;
+  /** What outlives a map: everything else a world uploaded is freed when it is swapped out. */
+  const keep = {
+    materials: new Set([...Object.values(mats), ...Object.values(M)].filter((v) => v?.isMaterial)),
+    textures: [fx.glowTex, envMap, metalEnv, ...Object.values(mats.textures).flatMap((s) => [s.map, s.bumpMap])],
+  };
   const viewmodel = new Viewmodel(M, envMap);
   pipeline.setup(scene, camera, viewmodel.scene, viewmodel.camera);
-  pipeline.onTier = (tier) => {
+  const applyTier = (tier) => {
     world.setShadowSize(tier.shadow);
     world.setFireLights(tier.fires);
     world.motes.pixelRatio = tier.ratio;
+    setAnisotropy(tier.aniso);
     fx.density = tier.density;
     // LOW, and AUTO once it has had to give up bloom, draw less of the far map
     const lean = tier.density < 1 || !tier.bloom;
     world.ranges = lean ? RANGES.lean : RANGES.full;
     coreDetail = !lean;
     game?.core.beacon.setDetail(coreDetail);
+    fx.gibs.scale = tier.fx;
+    fx.gibs.violent = !!map.violent;
+    world.setFxLevel(tier.fx);
   };
+  pipeline.onTier = applyTier;
   let game, input; // assigned below; the touch layer can call back before then
   let coreDetail = true;
   pipeline.setQuality(settings.graphics);
@@ -121,9 +139,15 @@ async function boot() {
     onActive: () => { if (game) { refreshScheme(); if (input.locked) document.exitPointerLock(); } },
   });
   input = new Input(canvas, { touch, pad });
-  game = new Game({ scene, camera, world, fx, audio, music, hud, viewmodel, materials: M });
+  game = new Game({ scene, camera, world, map, fx, audio, music, hud, viewmodel, materials: M });
+  // camera jolts are gentler on a phone, and gentler still for anyone who asks for less motion
+  game.player.quakeScale = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.3 : IS_HANDHELD || params.get('touch') === '1' ? 0.45 : 1;
   game.core.beacon.setDetail(coreDetail);
+  game.invalidateShadows = () => pipeline.invalidateShadows();
   game.rumble = (strong, weak, ms) => { if (input.lastDevice === 'pad') pad.rumble(strong, weak, ms); };
+  // behind the loading screen, before anything can start a match
+  await warmUp({ pipeline, game, fx, actorShadows });
+  pipeline.resize(); // the window may have changed while shaders compiled
 
   const stats = createStats(game);
   game.onReset = () => stats.end();
@@ -145,6 +169,8 @@ async function boot() {
     audio.hold(state === 'paused');
     music.pause(state === 'paused');
     show(state === 'title' ? 'title' : state === 'paused' ? 'pause' : state === 'playing' ? null : 'end');
+    pipeline.invalidateShadows();
+    if (state === 'playing') pipeline.hold();
   };
   const play = (lock = true) => { audio.unlock(); setState('playing'); if (lock) input.lock(); };
   const deploy = (lock = true) => {
@@ -172,7 +198,7 @@ async function boot() {
     $('end-kills').textContent = game.kills;
     $('end-heads').textContent = game.headshots;
     $('end-score').textContent = game.score.toLocaleString('en-US');
-    $('end-wave').textContent = game.wave > WAVE_COUNT ? 'CORE' : `${game.wave} / ${WAVE_COUNT}`;
+    $('end-wave').textContent = game.wave > game.waveCount ? 'CORE' : `${game.wave} / ${game.waveCount}`;
   };
 
   const slider = $('sens');
@@ -195,6 +221,45 @@ async function boot() {
   });
   showGraphics();
 
+  let drawn = false; // whether the scene behind the title art has been drawn
+  const mapButtons = [...$('map-pick').querySelectorAll('button')];
+  const showMap = () => { for (const b of mapButtons) b.setAttribute('aria-pressed', String(b.dataset.map === map.id)); };
+  /** Throws the current world away and builds another. A match in progress is abandoned. */
+  const switchMap = (id) => {
+    if (!isMap(id) || id === map.id) return;
+    game.clearMachines();
+    world.dispose(keep);
+    map = MAPS[id];
+    scene.environmentIntensity = map.envIntensity;
+    world = new map.World(scene, mats, M);
+    fx.setMap(map.fires, map.haze);
+    fx.gibs.collision = world.collision;
+    game.setMap(world, map);
+    applyTier(pipeline.tier);
+    pipeline.invalidateShadows();
+    drawn = false;
+    showMap();
+    warmUp({ pipeline, game, fx, actorShadows });
+  };
+  /** A map chosen on this screen (title picker or host lobby), and remembered. */
+  const pickMap = (id) => {
+    if (online?.isGuest) { notice('THE HOST PICKS THE MAP'); return; }
+    if (game.state !== 'title' || !isMap(id)) return;
+    saveMap(id);
+    switchMap(id);
+  };
+  const picker = $('map-pick');
+  picker.addEventListener('click', (e) => {
+    e.stopPropagation(); // a click elsewhere on the title screen deploys
+    const button = e.target.closest('button');
+    if (!button) return;
+    button.blur();
+    audio.unlock();
+    pickMap(button.dataset.map);
+  });
+  picker.addEventListener('keydown', (e) => { if (e.code === 'Enter' || e.code === 'Space') e.stopPropagation(); });
+  showMap();
+
   $('title').addEventListener('click', () => deploy());
   // using the legal links must not deploy, and the game-wide menu and selection blocks don't apply to them
   const legal = $('title').querySelector('.legal');
@@ -204,9 +269,11 @@ async function boot() {
   $('pause').addEventListener('click', () => play());
   $('restart').addEventListener('click', () => deploy());
   const toTitle = () => { game.reset(); music.setIntensity(0); setState('title'); };
+  $('end-menu').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); toTitle(); });
   $('quit').addEventListener('click', (e) => { e.stopPropagation(); if (online?.isGuest) online.leave('You left the online game.'); else toTitle(); });
   const loadOnline = () => (onlineLoading ||= import('./net/session.js').then((m) => (online = m.createSession({
     game, input, pad, touch, audio, music, hud, stats, setState, play, toTitle, openProfile, tick: (dt) => tick(dt),
+    switchMap, pickMap,
     refreshPrompts: () => applyScheme(scheme, hud),
   }))).catch((err) => { onlineLoading = null; notice('COULD NOT LOAD ONLINE PLAY'); throw err; }));
   const openOnline = () => { audio.unlock(); loadOnline().then((s) => s.open()).catch(console.error); };
@@ -263,8 +330,8 @@ async function boot() {
 
   /** Controller buttons that drive menus. */
   const padMenus = () => {
-    const hit = (b) => pad.pressed.has(b);
     if (!pad.pressed.size) return;
+    const hit = (b) => pad.pressed.has(b);
     audio.unlock(true);
     const state = game.state;
     if (hit(PAD.VIEW)) toggleMute();
@@ -272,7 +339,10 @@ async function boot() {
     else if (online?.panelOpen) online.padMenu(pad.pressed);
     else if (state === 'title' && hit(PAD.X)) openProfile();
     else if (state === 'title' && hit(PAD.Y)) openOnline();
-    else if (state === 'title') { if (hit(PAD.A) || hit(PAD.MENU)) deploy(false); }
+    else if (state === 'title') {
+      if (hit(PAD.A) || hit(PAD.MENU)) deploy(false);
+      else if (hit(PAD.LEFT) || hit(PAD.RIGHT)) pickMap(MAP_IDS[(MAP_IDS.indexOf(map.id) + (hit(PAD.RIGHT) ? 1 : MAP_IDS.length - 1)) % MAP_IDS.length]);
+    }
     else if (state === 'playing') { if (hit(PAD.MENU)) pause(); }
     else if (state === 'paused') {
       if (hit(PAD.A) || hit(PAD.MENU)) play(false);
@@ -282,6 +352,7 @@ async function boot() {
   };
 
   const idle = idleCommand();
+  const listener = { x: 0, z: 0, yaw: 0 }; // reused every tick, so the loop makes less garbage
   let time = 0;
   /** One step of input and simulation, independent of rendering. */
   const tick = (dt, adapt = 0) => {
@@ -305,26 +376,29 @@ async function boot() {
         camera.lookAt(0, 4, 0);
         for (const t of game.teammates) t.model.root.position.copy(t.pos);
       }
+      world.ambient(dt, camera, fx, audio, game, state !== 'title');
+      // on the beach a downed AI squadmate has lost a limb until they are back up
+      for (const t of game.teammates) setLimbLoss(t.model, M, t.def, !!map.wounded && !t.alive && !t.human);
       world.update(time, camera);
       world.quantum.setRecovered(game.decrypt);
       game.core.update(dt, time, fx, camera.position);
-      actorShadows.update([...game.teammates, ...game.enemies].filter((a) => a.alive), world.collision);
+      actorShadows.update(game.teammates, game.enemies, world.collision);
       fx.update(dt, camera.position);
       const p = game.player;
-      audio.update(dt, { x: p.pos.x, z: p.pos.z, yaw: p.yaw }, game.core.pos, game.core.alive);
+      listener.x = p.pos.x; listener.z = p.pos.z; listener.yaw = p.yaw;
+      audio.update(dt, listener, game.core.pos, game.core.alive);
     }
     online?.afterTick(dt);
     input.endFrame();
   };
 
-  const debug = setupDebug(game, { deploy, params, input, tick, music, pipeline, online: () => online });
+  const debug = setupDebug(game, { deploy, params, input, tick, music, pipeline, switchMap, online: () => online });
 
   const clock = new THREE.Timer();
-  let drawn = false;
   const frame = (stamp) => {
     clock.update(stamp);
     const raw = clock.getDelta();
-    tick(clamp(raw, 0, 0.05), !params.has('shot') && raw < 0.5 ? raw : 0);
+    tick(clamp(raw, 0, 0.05), params.has('shot') ? 0 : raw); // Auto sees the real frame time, stalls included
     // the title art covers the canvas, so skip most of that rendering cost
     const state = game.state;
     if (state !== 'title' || !drawn) { pipeline.render(time, state === 'playing' || state === 'paused'); drawn = true; }

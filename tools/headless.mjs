@@ -28,7 +28,9 @@ export async function launch({ dist = 'dist', width = 1280, height = 720 } = {})
   await mkdir(profile, { recursive: true });
   const chrome = spawn(CHROME, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${width},${height}`,
-    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', '--no-first-run', '--hide-scrollbars', 'about:blank',
+    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', '--no-first-run', '--hide-scrollbars',
+    '--enable-precise-memory-info', '--js-flags=--expose-gc', // for the allocation figures in perf_views
+    'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   const endpoint = await new Promise((ok, fail) => {
     let log = '';

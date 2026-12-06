@@ -14,6 +14,8 @@ const AT_CHARGE = new THREE.Vector3(-0.02, 0.085, 0.33);
 const SUPPORT_ELBOW = new THREE.Vector3(-0.2, -0.8, 0.56).normalize();
 const TRIGGER_ELBOW = new THREE.Vector3(0.16, -0.85, 0.5).normalize();
 const FORWARD = new THREE.Vector3(0, 0, 1);
+const REST = new THREE.Vector3(); // the support hand's resting offset; never written to
+const _undo = new THREE.Quaternion();
 
 const ramp = (v, a, b) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -217,7 +219,7 @@ export class Viewmodel {
 
   /** Keeps both wrists heading for the bottom edge however the gun is turned. */
   aimArms() {
-    const undo = this.gun.quaternion.clone().invert();
+    const undo = _undo.copy(this.gun.quaternion).invert();
     this.supportArm.quaternion.setFromUnitVectors(FORWARD, SUPPORT_ELBOW).premultiply(undo);
     this.triggerArm.quaternion.setFromUnitVectors(FORWARD, TRIGGER_ELBOW).premultiply(undo);
   }
@@ -238,7 +240,8 @@ export class Viewmodel {
     this.mag.visible = true;
     this.charge.position.z = 0;
     const r = player.reloadProgress;
-    const out = { tilt: 0, jolt: 0, rack: 0 };
+    const out = (this.pose ||= { tilt: 0, jolt: 0, rack: 0 }); // reused every frame
+    out.tilt = out.jolt = out.rack = 0;
     if (player.reloading) {
       const R = RELOAD[player.reloadKind], empty = player.reloadKind === 'empty';
       out.tilt = ramp(r, 0, 0.14) * (1 - ramp(r, empty ? 0.86 : 0.82, 1));
@@ -260,10 +263,10 @@ export class Viewmodel {
         hand.z += pull * 0.06;
         const snap = r < R.charge ? pull : Math.max(0, 1 - (r - R.charge) / 0.025);
         this.charge.position.z = snap * 0.06;
-        hand.lerp(new THREE.Vector3(), back);
+        hand.lerp(REST, back);
         out.rack = reach * (1 - back);
         out.jolt += bump(R.charge + 0.02, 0.05) * 1.2;
-      } else hand.lerpVectors(AT_MAG, new THREE.Vector3(), ramp(r, R.in + 0.05, R.in + 0.26));
+      } else hand.lerpVectors(AT_MAG, REST, ramp(r, R.in + 0.05, R.in + 0.26));
       if (this.lastReload < R.out && r >= R.out) {
         // the spent magazine falls away on its own
         this.gun.updateMatrixWorld(true);

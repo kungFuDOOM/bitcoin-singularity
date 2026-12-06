@@ -127,6 +127,17 @@ Nothing here has been run against the real Phantom app. After applying the relay
 4. Switch back by hand: signed in within a few seconds.
 5. Repeat, force-quitting the app between steps 1 and 4; and once tapping Cancel in Phantom.
 
+## Game records and the admin page
+
+`supabase/migrations/20261205_bvs_p2e_games.sql` (**run by hand, after `20261205_bvs_waves_cap.sql`**; run it again if an
+older migration that creates `bvs_record_game` is ever re-run) adds a server session per mission (`bvs_start_game`), a record
+of every finished game with anti-cheat flags, and a weekly summary. The thresholds and their derivation are in the file.
+Flags never reject a game, and a verified game is still only the browser's word.
+
+`admin.html` is a read-only page for the owner. Sign in there, copy the user id it shows, and add it by hand:
+`insert into public.bvs_admins (user_id) values ('…');`. `npm run dev` serves made-up data at `admin.html?mock=out`,
+`?mock=nonadmin` and `?mock=admin`; production builds don't contain it.
+
 ## What "signed in" means without the backend
 
 In a build without the two variables, the signature is checked in the player's own browser with WebCrypto Ed25519 and `{address, signedAt, verified}` is saved in

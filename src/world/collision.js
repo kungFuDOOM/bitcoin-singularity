@@ -96,6 +96,28 @@ export class Collision {
     const d = _sight.subVectors(b, a);
     const len = d.length();
     if (len < 0.01) return true;
-    return !this.raycast(a, d.divideScalar(len), len - 0.05);
+    return !this.blocks(a, d.divideScalar(len), len - 0.05);
+  }
+
+  /** Whether `raycast` would hit anything, without building the hit: sight tests run constantly. */
+  blocks(o, d, max) {
+    if (d.y < 0) {
+      const t = -o.y / d.y;
+      if (t >= 0 && t < max) return true;
+    }
+    const ix = 1 / (d.x || 1e-9), iy = 1 / (d.y || 1e-9), iz = 1 / (d.z || 1e-9);
+    const end = o.z + d.z * max;
+    for (let k = slab(Math.min(o.z, end)), last = slab(Math.max(o.z, end)); k <= last; k++) {
+      for (const b of this.slabs.get(k) || NONE) {
+        if (b.kind === 'void') continue;
+        const x1 = (b.minx - o.x) * ix, x2 = (b.maxx - o.x) * ix;
+        const y1 = (b.miny - o.y) * iy, y2 = (b.maxy - o.y) * iy;
+        const z1 = (b.minz - o.z) * iz, z2 = (b.maxz - o.z) * iz;
+        const tn = Math.max(Math.min(x1, x2), Math.min(y1, y2), Math.min(z1, z2));
+        const tf = Math.min(Math.max(x1, x2), Math.max(y1, y2), Math.max(z1, z2));
+        if (!(tn > tf || tn < 0 || tn >= max)) return true;
+      }
+    }
+    return false;
   }
 }

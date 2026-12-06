@@ -1,17 +1,18 @@
 import * as THREE from 'three';
-import { BUILDINGS } from '../world/world.js';
-import { clamp } from '../core/utils.js';
+import { clamp, retain } from '../core/utils.js';
 import { OVERCHARGE } from '../entities/quantum.js';
-import { BOUNDS, CANAL, CANAL_WATER } from '../world/layout.js';
-import { WAVE_COUNT } from '../game/waves.js';
+import { BOUNDS } from '../world/layout.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
+const _eye = new THREE.Vector3(), _chest = new THREE.Vector3(); // for the sight tests in scan()
 
 const RIFLE = '<svg class="gun" viewBox="0 0 40 14"><path d="M0 5h9l2-2h8V1h5v2h7v2h9v2h-9v1h-6l1 5h-4l-2-5h-3l-2 4h-4l1-4H9L2 11H0z"/></svg>';
 const HEAD = '<svg class="hs" viewBox="0 0 16 16"><path d="M8 1a6 6 0 0 0-6 6c0 2 1 3.300 2.500 4.200V15h7v-3.800C13 10.300 14 9 14 7a6 6 0 0 0-6-6zM5.500 9a1.600 1.600 0 1 1 0-3.200 1.600 1.600 0 0 1 0 3.200zm5 0a1.600 1.600 0 1 1 0-3.200 1.600 1.600 0 0 1 0 3.200z" fill-rule="evenodd"/></svg>';
 const COLORS = { SATOSHI: '#ffc43a', HODL: '#4aa8ff', 'LASER EYES': '#7fd0ff' };
 const colorOf = (name) => (Object.hasOwn(COLORS, name) ? COLORS[name] : '#4aa8ff');
+const POINTS = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
+const _screen = [0, 0];
 
 /** Blood splatter around the screen edges, painted once. */
 function bloodTexture() {
@@ -41,7 +42,9 @@ export class HUD {
     this.compass = $('compass').getContext('2d');
     this.prompt = { reload: 'PRESS R TO RELOAD' };
     $('vignette').style.setProperty('--blood', `url("${bloodTexture()}")`);
-    this.cache = {};
+    this.cache = {}; // what the page already has, by property and element id
+    this.vars = {};
+    this.scoreShown = null; this.scoreText = '';
     this.numbers = [];
     this.tags = new Map();
     this.reset();
@@ -50,21 +53,35 @@ export class HUD {
   reset() {
     for (const id of ['toasts', 'feed', 'numbers', 'indicators', 'popups']) $(id).innerHTML = '';
     this.numbers = []; this.indicators = [];
-    this.bannerT = 0; this.markT = 0; this.vignette = 0; this.calloutT = 0; this.scanT = 0;
+    this.bannerT = 0; this.markT = 0; this.vignette = 0; this.flashT = 0; this.calloutT = 0; this.scanT = 0;
+    this.danger('');
     $('banner').classList.remove('show');
     $('overcharge').classList.remove('on');
     $('hud').classList.remove('charged');
   }
 
   set(id, value, prop = 'textContent') {
-    const key = id + prop;
-    if (this.cache[key] === value) return;
-    this.cache[key] = value;
-    if (prop === 'textContent' || prop === 'innerHTML') $(id)[prop] = value;
+    const cache = (this.cache[prop] ||= {});
+    if (cache[id] === value) return;
+    cache[id] = value;
+    if (prop === 'textContent' || prop === 'innerHTML' || prop === 'className') $(id)[prop] = value;
     else $(id).style[prop] = value;
   }
 
+  /** The same for a CSS custom property. */
+  setVar(id, name, value) {
+    if (this.vars[name] === value) return;
+    this.vars[name] = value;
+    $(id).style.setProperty(name, value);
+  }
+
   objective(text) { this.set('objective-text', text); }
+
+  /** The warning over the crosshair: '', 'shell' or 'mg'. */
+  danger(kind) {
+    this.set('danger', kind === 'shell' ? 'INCOMING — MOVE!' : kind === 'mg' ? 'MG FIRE — GET TO COVER' : '');
+    this.set('danger', kind, 'className');
+  }
 
   banner(title, sub) {
     $('banner').querySelector('h2').textContent = title;
@@ -117,18 +134,23 @@ export class HUD {
     if (this.numbers.length > 24) this.numbers.shift().el.remove();
   }
 
-  hurt(from) {
-    this.vignette = Math.min(1, this.vignette + 0.4);
+  /** `heavy` (a nest or a shell) floods the screen red and leaves a thicker pointer to where it came from. */
+  hurt(from, heavy = false) {
+    this.vignette = Math.min(1, this.vignette + (heavy ? 0.75 : 0.4));
+    if (heavy) this.flashT = 0.32;
     const el = document.createElement('i');
+    if (heavy) el.className = 'heavy';
     $('indicators').appendChild(el);
     this.indicators.push({ el, from: from.clone(), t: 1.1 });
     if (this.indicators.length > 6) this.indicators.shift().el.remove();
   }
 
+  /** Screen position of a world point, or null. The pair returned is reused by the next call. */
   project(p, camera) {
     _v.copy(p).project(camera);
     if (_v.z > 1 || Math.abs(_v.x) > 1.1 || Math.abs(_v.y) > 1.1) return null;
-    return [(_v.x * 0.5 + 0.5) * innerWidth, (-_v.y * 0.5 + 0.5) * innerHeight];
+    _screen[0] = (_v.x * 0.5 + 0.5) * innerWidth; _screen[1] = (-_v.y * 0.5 + 0.5) * innerHeight;
+    return _screen;
   }
 
   update(game, dt) {
@@ -145,11 +167,12 @@ export class HUD {
     const empty = p.ammo === 0 && p.reserve === 0;
     const warn = !p.alive ? (p.downT > 0 ? `DOWN · BACK IN ${Math.ceil(p.downT)}s` : '') : p.reloading ? 'RELOADING' : empty ? 'NO AMMO' : low && p.reserve > 0 ? this.prompt.reload : low ? 'LOW AMMO' : '';
     this.set('reload-prompt', warn, 'innerHTML');
-    $('reload-prompt').className = p.reloading ? 'busy' : warn ? 'flash' : '';
-    $('reload-prompt').style.setProperty('--p', p.reloadProgress.toFixed(3));
+    this.set('reload-prompt', p.reloading ? 'busy' : warn ? 'flash' : '', 'className');
+    this.setVar('reload-prompt', '--p', p.reloadProgress.toFixed(3));
     this.set('kills', String(game.kills));
-    this.set('score', game.score.toLocaleString('en-US'));
-    this.set('wave', game.wave > WAVE_COUNT ? 'FINAL ASSAULT' : game.wave === 0 ? 'STAND BY' : `WAVE ${game.wave} / ${WAVE_COUNT}`);
+    if (game.score !== this.scoreShown) this.scoreText = (this.scoreShown = game.score).toLocaleString('en-US'); // costly to format
+    this.set('score', this.scoreText);
+    this.set('wave', game.wave > game.waveCount ? 'FINAL ASSAULT' : game.wave === 0 ? 'STAND BY' : `WAVE ${game.wave} / ${game.waveCount}`);
 
     const core = game.core;
     this.set('corebar', game.phase === 'core' ? 'block' : 'none', 'display');
@@ -169,7 +192,7 @@ export class HUD {
     }
 
     const gap = 5 + Math.max(0, p.spread) * 18 + p.bloom * 20;
-    $('crosshair').style.setProperty('--gap', `${gap.toFixed(1)}px`);
+    this.setVar('crosshair', '--gap', `${gap.toFixed(1)}px`);
     this.set('crosshair', String(p.alive ? clamp(1 - p.ads * 1.6, 0, 1) * (p.sprinting ? 0.25 : 1) : 0), 'opacity');
     this.markT -= dt;
     this.set('hitmarker', this.markT > 0 ? '1' : '0', 'opacity');
@@ -178,11 +201,13 @@ export class HUD {
     if (this.bannerT <= 0) $('banner').classList.remove('show');
 
     this.vignette = Math.max(0, this.vignette - dt * 0.9);
+    this.flashT = Math.max(0, (this.flashT || 0) - dt);
+    this.set('hitflash', (this.flashT * 2.4).toFixed(2), 'opacity');
     const hurt = p.alive ? Math.pow(clamp((80 - p.hp) / 70, 0, 1), 1.1) : 1;
     const beat = p.alive && p.hp < 35 ? 0.08 * Math.sin(game.time * 7) : 0;
     this.set('vignette', clamp(this.vignette * 0.85 + hurt + beat, 0, 1).toFixed(2), 'opacity');
 
-    this.indicators = this.indicators.filter((i) => {
+    retain(this.indicators, (i) => {
       i.t -= dt;
       const dx = i.from.x - p.pos.x, dz = i.from.z - p.pos.z;
       const ang = Math.atan2(dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw), -dx * Math.sin(p.yaw) - dz * Math.cos(p.yaw));
@@ -192,7 +217,7 @@ export class HUD {
       return true;
     });
 
-    this.numbers = this.numbers.filter((n) => {
+    retain(this.numbers, (n) => {
       n.t -= dt;
       const s = this.project(n.p, game.camera);
       if (s) n.el.style.transform = `translate(${s[0] + n.dx}px, ${s[1] - (0.75 - n.t) * 60}px)`;
@@ -202,21 +227,26 @@ export class HUD {
     });
 
     // online players take over teammate slots, so tags come and go
-    for (const [t, tag] of this.tags) if (!game.teammates.includes(t)) { tag.remove(); this.tags.delete(t); }
+    this.tags.forEach((tag, t) => { if (!game.teammates.includes(t)) { tag.remove(); this.tags.delete(t); } });
     for (const t of game.teammates) {
       let tag = this.tags.get(t);
       if (!tag) {
         tag = document.createElement('div'); tag.className = 'tag';
         tag.innerHTML = '<span></span><div><i></i></div>';
+        tag.shown = {}; // what the page already has
         $('tags').appendChild(tag); this.tags.set(t, tag);
       }
       const dist = p.pos.distanceTo(t.pos);
-      const s = this.project(_v.set(t.pos.x, t.pos.y + (t.alive ? 1.88 : 0.9), t.pos.z).clone(), game.camera);
-      tag.style.display = s ? 'block' : 'none';
+      const s = this.project(_v.set(t.pos.x, t.pos.y + (t.alive ? 1.88 : 0.9), t.pos.z), game.camera);
+      const was = tag.shown, display = s ? 'block' : 'none';
+      if (was.display !== display) tag.style.display = was.display = display;
       if (!s) continue;
-      tag.style.transform = `translate(${s[0]}px, ${s[1]}px) translate(-50%,-100%) scale(${clamp(11 / (dist + 4), 0.65, 1)})`;
-      tag.firstChild.textContent = t.alive ? t.name : `${t.name} · DOWN ${Math.ceil(t.downT)}s`;
-      tag.lastChild.firstChild.style.width = `${(t.hp / t.maxHp) * 100}%`;
+      const transform = `translate(${s[0]}px, ${s[1]}px) translate(-50%,-100%) scale(${clamp(11 / (dist + 4), 0.65, 1)})`;
+      if (was.transform !== transform) tag.style.transform = was.transform = transform;
+      const label = t.alive ? t.name : `${t.name} · DOWN ${Math.ceil(t.downT)}s`;
+      if (was.label !== label) tag.firstChild.textContent = was.label = label;
+      const health = `${(t.hp / t.maxHp) * 100}%`;
+      if (was.health !== health) tag.lastChild.firstChild.style.width = was.health = health;
       tag.classList.toggle('down', !t.alive);
       tag.classList.toggle('human', !!t.human);
     }
@@ -230,10 +260,10 @@ export class HUD {
     this.scanT -= dt;
     if (this.scanT > 0) return;
     this.scanT = 0.15;
-    const p = game.player, eye = p.eyePos(), fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    const p = game.player, eye = p.eyePos(_eye), fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     for (const e of game.enemies) {
       const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z, d = Math.hypot(dx, dz) || 1;
-      if (d < 50 && (dx * fx + dz * fz) / d > 0.5 && game.world.collision.visible(eye, e.center())) e.pingT = Math.max(e.pingT, 0.6);
+      if (d < 50 && (dx * fx + dz * fz) / d > 0.5 && game.world.collision.visible(eye, e.center(_chest))) e.pingT = Math.max(e.pingT, 0.6);
     }
   }
 
@@ -243,13 +273,12 @@ export class HUD {
     const x = (deg) => W / 2 + ((((deg - here) % 360) + 540) % 360 - 180) * (W / span);
     g.clearRect(0, 0, W, H);
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    const names = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
     for (let d = 0; d < 360; d += 15) {
       const px = x(d);
       if (px < 0 || px > W) continue;
       g.globalAlpha = 1 - Math.pow(Math.abs(px - W / 2) / (W / 2), 3);
       g.fillStyle = '#f2ece2';
-      if (names[d]) { g.font = `bold ${d % 90 ? 20 : 28}px sans-serif`; g.fillText(names[d], px, 20); } else { g.fillRect(px - 1, 14, 2, 12); }
+      if (POINTS[d]) { g.font = d % 90 ? 'bold 20px sans-serif' : 'bold 28px sans-serif'; g.fillText(POINTS[d], px, 20); } else { g.fillRect(px - 1, 14, 2, 12); }
     }
     g.globalAlpha = 1;
     if (game.area && !game.reached) {
@@ -290,9 +319,10 @@ export class HUD {
     g.fillStyle = 'rgba(14,12,11,.72)'; g.fillRect(0, 0, S, S);
     g.translate(S / 2, S / 2); g.rotate(p.yaw); g.scale(scale, scale); g.translate(-p.pos.x, -p.pos.z);
     g.fillStyle = 'rgba(160,140,120,.42)';
-    for (const [x, z, w, d] of BUILDINGS) g.fillRect(x - w / 2, z - d / 2, w, d);
+    const { blocks, water } = game.world.minimap;
+    for (const [x, z, w, d] of blocks) g.fillRect(x - w / 2, z - d / 2, w, d);
     g.fillStyle = 'rgba(50,120,150,.5)';
-    for (const [a, c] of CANAL_WATER) g.fillRect(a, CANAL.minZ, c - a, CANAL.maxZ - CANAL.minZ);
+    for (const [x, z, w, d] of water) g.fillRect(x - w / 2, z - d / 2, w, d);
     g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; g.strokeRect(BOUNDS.minX, BOUNDS.minZ, BOUNDS.maxX - BOUNDS.minX, BOUNDS.maxZ - BOUNDS.minZ);
     const dot = (x, z, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, z, r, 0, Math.PI * 2); g.fill(); };
     const { x: cx, z: cz } = game.core.pos;

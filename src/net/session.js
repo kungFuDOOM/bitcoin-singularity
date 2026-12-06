@@ -10,6 +10,7 @@ import { getDisplayName } from './profileName.js';
 import { getWallet } from '../profile/wallet.js';
 import { SQUAD } from '../entities/teammate.js';
 import { notice } from '../ui/prompts.js';
+import { MAPS } from '../world/maps.js';
 
 const SNAPSHOT_EVERY = 0.05;
 const REWIND = 0.35;   // at most this far back when testing an online guest's shot (s)
@@ -23,6 +24,8 @@ export function createSession(app) {
   let connecting = false, attempt = 0;
   const lobby = new Lobby({
     onHost: () => host(),
+    map: () => game.map.id,
+    onMap: (id) => app.pickMap(id),
     onJoin: (code) => join(code),
     onProfile: () => app.openProfile(),
     onCancel: () => { attempt++; connecting = false; },
@@ -53,6 +56,7 @@ export function createSession(app) {
     lobby.say('Creating a room…');
     const guests = new Map(); // id -> RemotePlayer
     const link = new Host({
+      map: () => game.map.id,
       onJoin: (id, name, wallet) => { if (net?.link === link) addGuest(id, name, wallet); },
       onLeave: (id) => { if (net?.link === link) removeGuest(id); },
       onInput: (id, m) => {
@@ -215,7 +219,10 @@ export function createSession(app) {
       if (game.state !== 'title') app.toTitle();
       const slot = slotOf(me);
       if (!(slot >= 0 && slot < MAX_GUESTS)) throw new Error('The host sent something this game could not read.');
-      net = { role: 'guest', link, code, slot, name, wallet, mirror: new Mirror(game, slot, name), joinedAt: performance.now(), heardAt: 0, roster: null, hostState: 'title' };
+      // the host's map is the one we play; our own comes back when we leave
+      const ownMap = game.map.id;
+      app.switchMap(link.map);
+      net = { role: 'guest', link, code, slot, name, wallet, ownMap, mirror: new Mirror(game, slot, name), joinedAt: performance.now(), heardAt: 0, roster: null, hostState: 'title' };
       notice(`JOINED AS ${SQUAD[slot].name}`);
       lobby.close();
       if (early) guestMessage(early);
@@ -232,6 +239,8 @@ export function createSession(app) {
     try {
       const s = cleanSnapshot(m);
       if (!s) return;
+      if (!s.mp) { leave('Your friend is on a different version — refresh both games', true); return; }
+      if (s.mp !== game.map.id) followMap(s.mp);
       net.heardAt = performance.now();
       net.hostState = s.st;
       net.roster = {
@@ -263,6 +272,15 @@ export function createSession(app) {
     }
   }
 
+  /** The host picked another map: build it, with a fresh mirror to go with it. */
+  function followMap(id) {
+    if (game.state !== 'title') app.toTitle();
+    net.mirror.dispose();
+    app.switchMap(id);
+    net.mirror = new Mirror(game, net.slot, net.name);
+    notice(`HOST PICKED ${MAPS[id].label}`);
+  }
+
   // ---------- both ----------
 
   function leave(reason, lost = false) {
@@ -275,6 +293,7 @@ export function createSession(app) {
     if (was.role === 'guest') {
       was.mirror.dispose();
       app.toTitle();
+      app.switchMap(was.ownMap);
       if (document.pointerLockElement) document.exitPointerLock();
       app.refreshPrompts();
     }
@@ -289,7 +308,7 @@ export function createSession(app) {
     if (!net) return null;
     if (net.role === 'host') {
       return {
-        role: 'host', code: net.code, locked: net.link.locked,
+        role: 'host', code: net.code, locked: net.link.locked, map: MAPS[game.map.id].label, warning: MAPS[game.map.id].warning,
         players: [
           { name: net.name, coin: 'HOST', you: true, wallet: net.wallet },
           ...game.teammates.map((t, i) => ({ name: t.human ? t.name : null, coin: SQUAD[i].name, id: t.gid, wallet: !!t.walletBadge })),
@@ -298,7 +317,7 @@ export function createSession(app) {
     }
     const r = net.roster;
     return {
-      role: 'guest', code: net.code, waiting: net.hostState === 'title' ? 'WAITING FOR HOST' : net.hostState === 'playing' ? '' : 'WAITING FOR HOST TO RESTART',
+      role: 'guest', code: net.code, map: MAPS[game.map.id].label, warning: MAPS[game.map.id].warning, waiting: net.hostState === 'title' ? 'WAITING FOR HOST' : net.hostState === 'playing' ? '' : 'WAITING FOR HOST TO RESTART',
       players: r ? [{ name: r.host, coin: 'HOST', wallet: r.hostWallet }, ...r.slots.map((n, i) => ({ name: i === net.slot ? net.name : n, coin: SQUAD[i].name, you: i === net.slot, wallet: i === net.slot ? net.wallet : r.wallets[i] }))] : [],
     };
   }
