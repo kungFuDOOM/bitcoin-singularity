@@ -71,3 +71,22 @@ Short:
 ```
 One qubit. Ten seconds. Everything dies. ⚡ playbvs.xyz
 ```
+
+## HASH BEACH trailer (16:9, about 55 s)
+
+Main:
+```
+NEW MAP: HASH BEACH 🌊 Operation Genesis Block.
+Ramps down. Storm the beach, survive the MG nests and barrages, take the Core Bunker.
+Brutal. Bring a squad. Free in your browser: playbvs.xyz
+
+#BitcoinVsTheSingularity #HashBeach #Quantum #QuantumComputing #Bitcoin #BrowserGame #FPS #IndieGame
+```
+Short:
+```
+Ramps down. 🌊 HASH BEACH is live. Brutal. Bring a squad. playbvs.xyz
+```
+YouTube title:
+```
+HASH BEACH: New Map Trailer | Bitcoin vs The Singularity (Free Browser FPS)
+```
