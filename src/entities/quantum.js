@@ -59,7 +59,11 @@ export class Afterimage {
     this.scene = scene;
     this.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.18, 0.85, 1.5), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
     this.root = source.clone(true);
-    this.root.traverse((o) => { if (o.isMesh) { o.material = this.material; o.castShadow = false; o.receiveShadow = false; } });
+    this.root.traverse((o) => {
+      if (!o.isMesh) return;
+      if (o.userData.batched) o.visible = true; // a batched machine's own meshes are switched off
+      o.material = this.material; o.castShadow = false; o.receiveShadow = false;
+    });
     this.base = this.root.position.clone();
     this.scale = this.root.scale.clone();
     this.life = this.max = life;

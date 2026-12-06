@@ -14,7 +14,9 @@ export class Corpse {
   constructor(enemy, dir, head, game) {
     this.root = enemy.model.root;
     this.parts = enemy.model.parts;
-    this.type = enemy.type;
+    /** HASH BEACH wrecks harder, and its pieces keep the colour of what they came off. */
+    this.violent = !!game.map.violent;
+    this.type = this.violent ? (enemy.armored && enemy.kind !== 'phase' ? 'veteran' : enemy.kind) : enemy.type;
     this.heavy = !!enemy.T.heavy;
     this.scale = enemy.T.scale;
     this.pos = enemy.pos.clone();
@@ -68,7 +70,11 @@ export class Corpse {
     const center = this.parts.torso.localToWorld(new THREE.Vector3(0, 0.4, 0));
     this.remove(game);
     game.fx.gibs?.burst(center, _out.copy(this.dir), this.type, this.scale, { heavy: this.heavy, head: !this.noHead });
-    game.fx.explosion(center, this.heavy ? 1.8 : 0.5);
+    game.fx.explosion(center, this.heavy ? 1.8 : this.violent ? 0.8 : 0.5);
+    if (this.violent) {
+      game.quake(this.pos, this.heavy ? 0.85 : 0.45, this.heavy ? 18 : 9);
+      if (this.pos.y < 0.1 && this.pos.z < 40) game.world.battle?.crater(this.pos.x, this.pos.z, this.heavy ? 0.95 : 0.6);
+    }
     game.audio.play('explosion', this.pos, this.heavy ? 1.2 : 0.4);
   }
 

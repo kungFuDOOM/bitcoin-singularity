@@ -99,6 +99,7 @@ async function boot() {
     coreDetail = !lean;
     game?.core.beacon.setDetail(coreDetail);
     fx.gibs.scale = tier.fx;
+    fx.gibs.violent = !!map.violent;
     world.setFxLevel(tier.fx);
   };
   pipeline.onTier = applyTier;
@@ -139,6 +140,8 @@ async function boot() {
   });
   input = new Input(canvas, { touch, pad });
   game = new Game({ scene, camera, world, map, fx, audio, music, hud, viewmodel, materials: M });
+  // camera jolts are gentler on a phone, and gentler still for anyone who asks for less motion
+  game.player.quakeScale = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.3 : IS_HANDHELD || params.get('touch') === '1' ? 0.45 : 1;
   game.core.beacon.setDetail(coreDetail);
   game.invalidateShadows = () => pipeline.invalidateShadows();
   game.rumble = (strong, weak, ms) => { if (input.lastDevice === 'pad') pad.rumble(strong, weak, ms); };
@@ -375,7 +378,7 @@ async function boot() {
       }
       world.ambient(dt, camera, fx, audio, game, state !== 'title');
       // on the beach a downed AI squadmate has lost a limb until they are back up
-      game.teammates.forEach((t, i) => setLimbLoss(t.model, M, i, !!map.wounded && !t.alive && !t.human));
+      for (const t of game.teammates) setLimbLoss(t.model, M, t.def, !!map.wounded && !t.alive && !t.human);
       world.update(time, camera);
       world.quantum.setRecovered(game.decrypt);
       game.core.update(dt, time, fx, camera.position);

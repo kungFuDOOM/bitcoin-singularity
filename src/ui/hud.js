@@ -53,7 +53,8 @@ export class HUD {
   reset() {
     for (const id of ['toasts', 'feed', 'numbers', 'indicators', 'popups']) $(id).innerHTML = '';
     this.numbers = []; this.indicators = [];
-    this.bannerT = 0; this.markT = 0; this.vignette = 0; this.calloutT = 0; this.scanT = 0;
+    this.bannerT = 0; this.markT = 0; this.vignette = 0; this.flashT = 0; this.calloutT = 0; this.scanT = 0;
+    this.danger('');
     $('banner').classList.remove('show');
     $('overcharge').classList.remove('on');
     $('hud').classList.remove('charged');
@@ -75,6 +76,12 @@ export class HUD {
   }
 
   objective(text) { this.set('objective-text', text); }
+
+  /** The warning over the crosshair: '', 'shell' or 'mg'. */
+  danger(kind) {
+    this.set('danger', kind === 'shell' ? 'INCOMING — MOVE!' : kind === 'mg' ? 'MG FIRE — GET TO COVER' : '');
+    this.set('danger', kind, 'className');
+  }
 
   banner(title, sub) {
     $('banner').querySelector('h2').textContent = title;
@@ -127,9 +134,12 @@ export class HUD {
     if (this.numbers.length > 24) this.numbers.shift().el.remove();
   }
 
-  hurt(from) {
-    this.vignette = Math.min(1, this.vignette + 0.4);
+  /** `heavy` (a nest or a shell) floods the screen red and leaves a thicker pointer to where it came from. */
+  hurt(from, heavy = false) {
+    this.vignette = Math.min(1, this.vignette + (heavy ? 0.75 : 0.4));
+    if (heavy) this.flashT = 0.32;
     const el = document.createElement('i');
+    if (heavy) el.className = 'heavy';
     $('indicators').appendChild(el);
     this.indicators.push({ el, from: from.clone(), t: 1.1 });
     if (this.indicators.length > 6) this.indicators.shift().el.remove();
@@ -191,6 +201,8 @@ export class HUD {
     if (this.bannerT <= 0) $('banner').classList.remove('show');
 
     this.vignette = Math.max(0, this.vignette - dt * 0.9);
+    this.flashT = Math.max(0, (this.flashT || 0) - dt);
+    this.set('hitflash', (this.flashT * 2.4).toFixed(2), 'opacity');
     const hurt = p.alive ? Math.pow(clamp((80 - p.hp) / 70, 0, 1), 1.1) : 1;
     const beat = p.alive && p.hp < 35 ? 0.08 * Math.sin(game.time * 7) : 0;
     this.set('vignette', clamp(this.vignette * 0.85 + hurt + beat, 0, 1).toFixed(2), 'opacity');

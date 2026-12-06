@@ -14,6 +14,8 @@ import { createSea } from './sea.js';
 import { createBeachSky } from './sky.js';
 import { buildWounded, WOUNDED } from './wounded.js';
 import { BattleFx } from './battleFx.js';
+import { Assault } from './assault.js';
+import { RobotBatch } from '../../render/robotBatch.js';
 
 // landing craft: [x, half width]; the squad rides in on the first
 const BOATS = [[0, 3.5], [-30, 2.4], [-16, 2.4], [16, 2.4], [31, 2.4]];
@@ -21,12 +23,14 @@ const BOW = 41.8, STERN = 48.9;
 const RAMP = 1.4, RAMP_DOWN = 1.54; // metres long; radians from upright
 
 const HEDGEHOGS = [
+  // the thicket at the water's edge
+  [-33, 37.4], [-26.5, 38.2], [-20.5, 36.4], [-10.5, 39], [-5.8, 29.2], [6, 37.6], [11.8, 38.8], [19.5, 36.6], [27.5, 38.2], [35.5, 36.2], [-17, 29], [5, 27.4], [-43, 26], [33.5, 14],
   [-37, 34], [-23, 33.5], [-12.5, 32.4], [-8.6, 35.2], [9.8, 34.6], [13.6, 31.8], [23, 34], [38, 32.5], [-31, 21], [-18, 22], [8, 16.4], [17, 22], [30, 19], [45, 21],
   [-41, 12], [-27, 12], [-4.5, 12], [12, 12.5], [26, 9], [39, 13], [-44, -4], [-33, -6], [-26, 4], [22, -3], [37, -9], [-40, -17], [-23, -17], [-12.5, -13],
   [14.5, -25], [25.5, -18], [2, -25.5], [-33, -30], [34, -39], [-16, -35], [24.5, -37], [-2, 33.8], [45, -34], [-45, -36],
 ];
 // barbed wire: [x, z, lengths of 3 m running along x]
-const WIRE = [[-46, 15.5, 3], [-22, 15.5, 3], [19, 15.5, 3], [-46, -22, 3], [-21, -25, 2], [16, -21.5, 2], [35, -22, 4], [-40, -104, 3], [19, -108, 2], [-20, -163, 3], [17, -161.5, 2], [28, -208, 3], [-37, -208, 3]];
+const WIRE = [[-38.5, 29.5, 3], [25, 29.2, 3], [-39.5, -11, 2], [31.5, 4.8, 3], [-46, 15.5, 3], [-22, 15.5, 3], [19, 15.5, 3], [-46, -22, 3], [-21, -25, 2], [16, -21.5, 2], [35, -22, 4], [-40, -104, 3], [19, -108, 2], [-20, -163, 3], [17, -161.5, 2], [28, -208, 3], [-37, -208, 3]];
 // [x, z, alongX, count]
 const SANDBAGS = [
   [-6.8, 31.6, 1, 4], [-9, -6, 1, 4], [18, -30, 1, 4], [2, -31, 1, 4], [-20, -41, 1, 5], [14, -41.2, 1, 4], [-40, -42, 1, 4], [36, -31, 1, 3],
@@ -50,12 +54,31 @@ const TRENCHES = [
 const PILLBOXES = [[-33, -97, 0.35, 5], [-19, -146.5, 0.2, 5.4], [1, -157.5, 0, 5], [31, -144, -0.35, 5.4], [-40, -158, 0.6, 4.6]];
 // and up on the bluffs: [side, z, height, width]
 const BLUFF_BOXES = [[-1, -100, 5.2, 5.5], [1, -118, 5.8, 6], [-1, -137, 6.4, 6.5], [1, -150, 5.4, 5], [-1, -170, 5.8, 6], [1, -176, 6.6, 6], [1, -199, 6, 5.5], [-1, -203, 5.4, 5], [-1, -232, 6.6, 6], [1, -236, 6.2, 6]];
+// bunkers in the face of the bluffs that wall in the lower beach: [side, z, height, width]
+const SHORE_BOXES = [[-1, 17, 5.6, 5.6], [1, 7, 6.6, 6.4], [-1, -9, 7.4, 6.4], [1, -22, 6, 5.6], [-1, -33, 8.6, 5.8], [1, -44, 8, 6.6], [-1, -60, 7.2, 6], [1, -68, 8.4, 6]];
+// guns dug in along the top of the seawall: [x, width]
+const WALL_BOXES = [[-15, 6.2], [14.5, 6.2], [40, 5.4], [-40, 5.4]];
+// landing craft that never made it, burning in the surf: [x, z, turned, rolled, sunk]
+const WRECKS = [[-41.5, 33.5, 0.7, 0.32, 0], [41, 37.5, -0.5, -0.22, 0], [-23, 54, 1.9, -0.38, 0.45], [9.5, 63, 0.4, 0.5, 0.7], [24, 53.5, -1.2, 0.27, 0.3], [-43, 57, 2.6, 0.2, 0.2], [42, 59, 0.9, -0.55, 0.6]];
 // big boulders that block: [x, z, size]
 const BOULDERS = [[-22, -171, 1.9], [18.5, -171, 1.6], [-4, -187.5, 1.5], [33, -179, 2], [-35, -196, 2], [38, -62, 1.5], [-30, -45, 0.9]];
 
 const RANGE_WOUNDED = 55;
 const MAP_KINDS = new Set(['seawall', 'bunker', 'cliff', 'trench', 'dune', 'wall', 'boat', 'boulder', 'sandbag', 'core']);
 const _m = new THREE.Matrix4();
+
+/** How far out from the middle the bluffs start: beyond the sand's width, closing in past the dunes. */
+function cliffEdge(z) {
+  if (z > 28) return THREE.MathUtils.lerp(47.4, 50.5, Math.min(1, (z - 28) / 8));
+  return z > -78 ? 47.4 : z < -92 ? 41.5 : THREE.MathUtils.lerp(47.4, 41.5, (-78 - z) / 14);
+}
+
+/** Their height: sheer over the beach from just above the tide line, taller still inland (`k` 0..1). */
+function cliffHeight(z, k) {
+  if (z > 36) return 4.5;
+  if (z > 18) return THREE.MathUtils.lerp(10.5, 4.5, (z - 18) / 18);
+  return THREE.MathUtils.lerp(11.5, 16, k);
+}
 
 /** A geometry with its own vertex colours, dropped into a builder as it stands. */
 function addRaw(builder, mat, geo) {
@@ -67,7 +90,7 @@ function addRaw(builder, mat, geo) {
 export class BeachWorld extends World {
   get fires() { return BEACH_FIRES; }
   get fogColor() { return 0x8a939c; }
-  get fogDensity() { return 0.0105; }
+  get fogDensity() { return 0.0088; }
   makeSky() { return createBeachSky(); }
   get minimap() { return this.map2d; }
 
@@ -89,6 +112,7 @@ export class BeachWorld extends World {
     this.landing();
     this.obstacles();
     this.seawall();
+    this.wallGuns();
     this.dunes();
     this.bluffNode();
     this.trenches();
@@ -107,7 +131,9 @@ export class BeachWorld extends World {
     this.root.add(this.motes.points);
     this.wounded = buildWounded(this.M, this.stretches, (z) => this.stretch(z));
     this.quantum = { update() {}, setRecovered() {} };
-    this.battle = new BattleFx(this.container, this.collision, this.nests, this.wounded.stumps, this.mats);
+    this.battle = new BattleFx(this.container, this.collision, this.nests, this.wounded.stumps);
+    this.assault = new Assault(this.container, this.collision, this.nests);
+    this.robots = this.M ? new RobotBatch(this.container, this.M) : null;
     this.map2d = {
       blocks: this.collision.boxes.filter((b) => MAP_KINDS.has(b.kind)).map((b) => [(b.minx + b.maxx) / 2, (b.minz + b.maxz) / 2, b.maxx - b.minx, b.maxz - b.minz]),
       water: [[0, 44, 98, 10]],
@@ -116,6 +142,9 @@ export class BeachWorld extends World {
 
   materials() {
     const m = this.mats;
+    /** The inside of a firing slit: no light gets in there. */
+    this.dark = new THREE.MeshBasicMaterial({ color: 0x060504 });
+    this.dark.userData.noShadow = true;
     const sand = sandSurface();
     const std = (o) => new THREE.MeshStandardMaterial(o);
     this.sandMaps = sand;
@@ -184,9 +213,9 @@ export class BeachWorld extends World {
     const rock = [new THREE.Color(0xaaa294), new THREE.Color(0x918a7f), new THREE.Color(0xbab09e)], turf = new THREE.Color(0x868a66);
     const ramp = (z) => THREE.MathUtils.clamp((-62 - z) / 36, 0, 1);
     const column = (side, z) => {
-      const k = ramp(z), edge = z > -78 ? 50.5 : z < -92 ? 41.5 : THREE.MathUtils.lerp(50.5, 41.5, (-78 - z) / 14);
-      const h = z > 20 ? 2.4 : THREE.MathUtils.lerp(3.8, 15, k);
-      return [[0, 0], [1.4, 0.27], [4.2, 0.4], [5.8, 0.78], [11, 1], [27, 1.12], [55, 0.7]].map(([out, up], i) => [
+      const k = ramp(z), edge = cliffEdge(z), h = cliffHeight(z, k);
+      // sheer from the sand to a ledge, then up again to the turf on top
+      return [[0, 0], [0.5, 0.42], [1.7, 0.52], [2.4, 0.9], [6.5, 1], [24, 1.14], [55, 0.72]].map(([out, up], i) => [
         side * (edge + out + (i ? r.range(-0.7, 0.9) : 0)), i ? h * up * r.range(0.82, 1.18) : -0.2, z + (i ? r.range(-1.6, 1.6) : 0),
       ]);
     };
@@ -211,16 +240,19 @@ export class BeachWorld extends World {
         addRaw(this.stretch(z).b, this.rock, g);
         prev = next;
         if (z < 38 && z > -256) {
-          const edge = z > -80 ? 50.5 : 42;
+          const edge = cliffEdge(z) + 0.4;
           for (let n = 0; n < 2; n++) {
             const s = r.range(0.5, 1.7);
             this.put('rock', side * (edge + r.range(0.2, 2.6)), s * 0.25, z + r.range(-2.5, 2.5), r.range(-0.4, 0.4), r() * TAU, r.range(-0.4, 0.4), s, s * r.range(0.6, 1.1), s, r.pick([0xa39b8e, 0x8b847a, 0xb2a894]));
           }
-          for (let n = 0; n < 3; n++) this.tuft(side * (edge + r.range(5, 14)), z + r.range(-2.5, 2.5), r.range(1.2, 2.2), THREE.MathUtils.lerp(3.2, 13.5, ramp(z)) * (z > 20 ? 0.6 : 1));
+          for (let n = 0; n < 3; n++) this.tuft(side * (edge + r.range(5, 14)), z + r.range(-2.5, 2.5), r.range(1.2, 2.2), cliffHeight(z, ramp(z)) * 0.95);
+          // wire strung along the crest
+          if (z % 10 === 0) this.put('coil', side * (edge + 6), cliffHeight(z, ramp(z)) * 1.01 + 0.35, z, 0, Math.PI / 2, 0, 1.6, 1.1, 1.1, 0x45464a);
         }
       }
     }
     for (let z = -86; z > -257; z -= 6) for (const side of [-1, 1]) this.collision.add(side * 46, z - 3, 8.4, 6, 8, 0, 'cliff');
+    for (let z = 28; z > -86; z -= 6) for (const side of [-1, 1]) this.collision.add(side * 48.7, z - 3, 3.4, 6, 8, 0, 'cliff');
     // headlands across the far end, behind the bunker
     for (let i = 0; i < 26; i++) {
       const x = (i - 12.5) * 6 + r.range(-2, 2), s = r.range(6, 11);
@@ -269,18 +301,25 @@ export class BeachWorld extends World {
     this.stretch(45).group.add(this.ramps);
     this.ramp = { angle: -1, speed: 0 };
     this.setRamp(0);
-    // two craft that didn't make it, canted over in the shallows
-    for (const [x, z, ry, roll] of [[-41.5, 33.5, 0.7, 0.32], [41, 37.5, -0.5, -0.22]]) {
-      const wreck = this.stretch(z).b;
-      const at = new THREE.Matrix4().makeRotationY(ry).setPosition(x, 0, z).multiply(_m.makeRotationZ(roll));
-      const own = new Builder();
-      own.box(this.mats.rust, 4.2, 0.2, 6.4, 0, 0.1, 0, { tint: 0x8a8478 });
-      for (const side of [-1, 1]) own.box(this.mats.steel, 0.24, 1.5, 6.4, side * 2.1, 0.8, 0, { tint: 0x7a8078 });
-      own.box(this.mats.steel, 4.4, 1.6, 0.3, 0, 0.85, 3.1, { tint: 0x7a8078 });
-      own.box(this.mats.char, 2.6, 0.7, 2, 0.4, 0.5, 0.6, { ry: 0.4 });
-      for (const [mat, list] of own.parts) for (const g of list) addRaw(wreck, mat, g.applyMatrix4(at));
-      this.collision.add(x, z, 5.4, 5.4, 1.5, 0, 'boat');
-    }
+    for (const wreck of WRECKS) this.wreck(...wreck);
+  }
+
+  /** A landing craft burnt out and canted over; those far enough up block the way. */
+  wreck(x, z, ry, roll, sunk) {
+    const b = this.stretch(z).b, m = this.mats;
+    const at = new THREE.Matrix4().makeRotationY(ry).setPosition(x, -sunk, z).multiply(_m.makeRotationZ(roll));
+    const own = new Builder();
+    own.box(m.rust, 4.2, 0.2, 6.4, 0, 0.1, 0, { tint: 0x8a8478 });
+    for (const side of [-1, 1]) own.box(m.steel, 0.24, 1.5, 6.4, side * 2.1, 0.8, 0, { tint: 0x6d736b });
+    own.box(m.steel, 4.4, 1.6, 0.3, 0, 0.85, 3.1, { tint: 0x6d736b });
+    // the ramp torn half off, the wheelhouse gutted and ribs sprung from the hull
+    own.box(m.steel, 3.6, 0.16, 2.3, 0.3, 0.55, -4, { rx: 0.5, rz: 0.16, tint: 0x5c625c });
+    own.box(m.char, 2.6, 0.9, 2, 0.4, 0.6, 0.6, { ry: 0.4 });
+    own.box(m.char, 1.5, 1.3, 0.9, -0.9, 1.5, 2.4, { ry: -0.2, rz: 0.12 });
+    for (let i = 0; i < 6; i++) limb(own, m.rust, [(i % 2 ? 2.1 : -2.1), 1.4, -2.4 + i], [(i % 2 ? 2.7 : -2.8), 2.2 + (i % 3) * 0.4, -2.2 + i * 0.9], 0.06);
+    limb(own, m.char, [0.2, 0.6, 0.4], [-1.7, 3.8, -0.6], 0.09, 0.05);
+    for (const [mat, list] of own.parts) for (const g of list) addRaw(b, mat, g.applyMatrix4(at));
+    if (z < 49) this.collision.add(x, z, 5.4, 5.4, 1.5, 0, 'boat');
   }
 
   setRamp(angle) {
@@ -484,12 +523,16 @@ export class BeachWorld extends World {
     b.box(m.concrete, w + 0.7, 0.5, 4.2, ...at(0, 2.5, 0.1), { ry, tint: 0xaeaea6 });
     b.box(m.concrete, w * 0.6, 0.35, 2.4, ...at(0, 2.9, -0.4), { ry, tint: grey });
     for (const side of [-1, 1]) b.box(m.concrete, 0.8, 1.9, 0.8, ...at(side * (w / 2), 1.2, 1.65), { ry: ry + side * 0.6, tint: grey });
-    // the firing slit: black, with a deep sill and the barrel poking out
-    b.box(m.char, w * 0.66, 0.4, 0.1, ...at(0, 1.6, 1.82), { ry, tint: 0x222222 });
-    b.box(m.concrete, w * 0.74, 0.17, 0.42, ...at(0, 1.3, 1.95), { ry, tint: 0xb4b4ac });
-    b.box(m.concrete, w * 0.74, 0.17, 0.34, ...at(0, 1.9, 1.92), { ry, tint: 0xb4b4ac });
-    limb(b, m.char, at(0.2, 1.56, 1.7), at(0.2, 1.52, 2.55), 0.07);
-    b.box(m.ember, 0.14, 0.06, 0.04, ...at(-w * 0.2, 1.62, 1.89), { ry, tint: 0x601808 });
+    // the firing slit: black and deep between pale lips, with the twin barrels poking out
+    b.box(this.dark, w * 0.74, 0.58, 0.1, ...at(0, 1.6, 1.82), { ry });
+    b.box(m.concrete, w * 0.84, 0.2, 0.5, ...at(0, 1.2, 1.98), { ry, tint: 0xd2d2c8 });
+    b.box(m.concrete, w * 0.84, 0.2, 0.42, ...at(0, 2.0, 1.95), { ry, tint: 0xdcdcd2 });
+    for (const side of [-1, 1]) b.box(m.concrete, 0.24, 0.66, 0.4, ...at(side * w * 0.4, 1.6, 1.95), { ry: ry + side * 0.35, tint: 0xc6c6bc });
+    for (const dx of [0.05, 0.38]) limb(b, m.char, at(dx, 1.56, 1.7), at(dx, 1.52, 2.62), 0.075);
+    b.box(this.neon, 0.34, 0.09, 0.04, ...at(-w * 0.2, 1.57, 1.89), { ry, tint: 0xa01408 });
+    // scorching above the slit from all that firing, and sandbags on the roof
+    b.box(m.char, w * 0.5, 0.2, 0.03, ...at(0.2, 2.5, 2.22), { ry, tint: 0x2a2a2a });
+    for (let k = -2; k <= 2; k++) this.put('bag', ...at(k * 0.78 * (w / 5), 2.86, 1.55), 0, ry, 0, 1, 1.1, 1, 0xa89a78);
     const muzzle = at(0.2, 1.52, 2.65);
     this.nests.push({ x: muzzle[0], y: muzzle[1], z: muzzle[2] });
   }
@@ -502,14 +545,30 @@ export class BeachWorld extends World {
       this.collision.add(x, z, fw * ac + fd * as, fw * as + fd * ac, 3, 0, 'bunker');
       for (const side of [-1, 1]) this.coverPoints.push(new THREE.Vector3(x + side * (w / 2 + 1.7), 0, z - 1));
     }
-    for (const [side, z, y, w] of BLUFF_BOXES) {
-      const x = side * 43.7, ry = -side * 1.02, b = this.stretch(z).b;
-      this.pillbox(x, y, z, ry, w);
-      b.box(m.concrete, w + 1.4, 0.5, 4.8, x, y - 0.2, z, { ry, tint: 0x7d7d76 });
-      for (let i = 0; i < 6; i++) {
-        const s = r.range(1.8, 3.4);
-        this.put('rock', side * r.range(43.8, 47), y - r.range(1.6, 3.4), z + r.range(-3.4, 3.4), r(), r() * TAU, r(), s, s * 1.2, s, r.pick([0x8c857a, 0x777068]));
-      }
+    for (const [side, z, y, w] of BLUFF_BOXES) this.perch(side * 43.7, y, z, -side * 1.02, w, side);
+    for (const [side, z, y, w] of SHORE_BOXES) this.perch(side * 47.9, y, z, -side * 1.12, w, side);
+  }
+
+  /** A pillbox set into the face of a bluff: a concrete shelf, a buttress under it and rock around. */
+  perch(x, y, z, ry, w, side) {
+    const m = this.mats, r = this.r, b = this.stretch(z).b;
+    this.pillbox(x, y, z, ry, w);
+    b.box(m.concrete, w + 1.6, 0.55, 5, x, y - 0.22, z, { ry, tint: 0x9a9a92 });
+    for (const dx of [-w * 0.32, w * 0.32]) b.box(m.concrete, 0.7, y, 1, x + side * 0.9 + Math.cos(ry) * dx, y / 2 - 0.4, z - Math.sin(ry) * dx, { ry, tint: 0x7d7d76 });
+    for (let i = 0; i < 6; i++) {
+      const s = r.range(1.8, 3.2);
+      this.put('rock', x + side * r.range(0.9, 3.2), y - r.range(1.6, 3.6), z + r.range(-3.8, 3.8), r(), r() * TAU, r(), s, s * 1.2, s, r.pick([0x8c857a, 0x777068]));
+    }
+  }
+
+  /** The guns on the seawall, looking straight down the flats. */
+  wallGuns() {
+    const m = this.mats;
+    for (const [x, w] of WALL_BOXES) {
+      const z = -47.3, b = this.stretch(z).b;
+      this.pillbox(x, 2.55, z, 0, w);
+      b.box(m.concrete, w + 0.9, 2.6, 1.7, x, 1.3, z - 1.1, { tint: 0x8a8b84 });
+      this.collision.add(x, z - 1.1, w + 0.9, 1.7, 5.4, 0, 'bunker');
     }
   }
 
@@ -636,10 +695,12 @@ export class BeachWorld extends World {
     }
   }
 
-  /** The ramps, and the battle going on around the squad (cosmetic only: none of it can hurt). */
+  /** The ramps, the battle going on round the squad (for show), and this frame's machines and bolts. */
   ambient(dt, camera, fx, audio, game, live) {
     this.updateRamps(dt, game, fx, audio);
-    if (live) this.battle.update(dt, camera, fx, audio);
+    if (live) this.battle.update(dt, camera, fx, audio, game);
+    this.assault.syncBolts(game);
+    this.robots?.sync(camera.position);
   }
 
   setFxLevel(level) { this.battle.level = level; }
@@ -650,6 +711,8 @@ export class BeachWorld extends World {
   }
 
   dispose(keep) {
+    this.assault.release();
+    this.robots?.dispose();
     super.dispose(keep);
     releaseTexture(this.sand.userData.noise);
     releaseTexture(this.sandMaps.map);

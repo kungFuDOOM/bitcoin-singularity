@@ -1,4 +1,5 @@
-// The battle round the squad on HASH BEACH, for show only: nothing here can hurt anyone.
+// The battle round the squad on HASH BEACH, for show only: nothing here can hurt anyone
+// (the fire that can is in assault.js, which borrows the shell bursts and craters).
 // Machine-gun streams from the bunker slits, shells throwing up sand and leaving craters,
 // smoke columns and sparking stumps. Everything is pooled; nothing is made per frame.
 import * as THREE from 'three';
@@ -6,10 +7,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BOUNDS } from '../layout.js';
 import { rand, TAU } from '../../core/utils.js';
 
-const ROUNDS = 64, CRATERS = 28;
+const ROUNDS = 96, CRATERS = 48;
 const SPEED = 85, STREAK = 2.8;
 // distant smoke columns: [x, y, z]
-const COLUMNS = [[-68, 6, -30], [70, 15, -150], [-58, 14, -196], [26, 1, 94], [-52, 1, 68], [62, 12, -96], [-12, 24, -266]];
+const COLUMNS = [[-68, 6, -30], [70, 15, -150], [-58, 14, -196], [26, 1, 94], [-52, 1, 68], [62, 12, -96], [-12, 24, -266], [-54, 12, 4], [55, 12, -36], [-23, 1, 55], [24, 1, 54], [-55, 13, -78], [53, 12, 24]];
 const _up = new THREE.Vector3(0, 1, 0), _forward = new THREE.Vector3(), _to = new THREE.Vector3(), _at = new THREE.Vector3();
 const _z = new THREE.Vector3(0, 0, 1);
 const _dummy = new THREE.Object3D();
@@ -45,18 +46,18 @@ export class BattleFx {
     this.shellT = 1.5; this.smokeT = 0; this.column = 0; this.sparkT = 0;
   }
 
-  update(dt, camera, fx, audio) {
+  update(dt, camera, fx, audio, game) {
     const eye = camera.position;
     this.guns(dt, eye, fx, audio);
     this.fly(dt, fx);
     this.shellT -= dt;
     if (this.shellT <= 0) {
-      this.shellT = rand(0.8, 2.1) / (0.3 + 0.7 * this.level);
-      this.shell(camera, fx, audio);
+      this.shellT = rand(0.6, 1.7) / (0.3 + 0.7 * this.level);
+      this.shell(camera, fx, audio, game);
     }
     this.smokeT -= dt;
     if (this.smokeT <= 0) {
-      this.smokeT = 0.085 / Math.max(0.3, this.level);
+      this.smokeT = 0.05 / Math.max(0.3, this.level);
       const [x, y, z] = COLUMNS[this.column++ % COLUMNS.length];
       if (Math.abs(z - eye.z) < 170) {
         fx.smoke.emit({ x: x + rand(-1, 1), y, z: z + rand(-1, 1), vx: rand(0.8, 1.8), vy: rand(1.8, 2.8), vz: rand(-0.3, 0.3), life: rand(8, 11), s0: 3, s1: rand(9, 13), a: 0.55, fadeIn: 0.12, spin: rand(-0.2, 0.2), r: 0.085, g: 0.085, b: 0.095 });
@@ -74,12 +75,12 @@ export class BattleFx {
   guns(dt, eye, fx, audio) {
     let firing = 0;
     for (const n of this.nests) if (n.left > 0) firing++;
-    const most = Math.ceil(5 * this.level);
+    const most = Math.ceil(8 * this.level);
     for (const n of this.nests) {
       if (n.left <= 0) {
         n.wait -= dt;
         if (n.wait > 0 || firing >= most) continue;
-        n.wait = rand(1.6, 6) / (0.4 + 0.6 * this.level);
+        n.wait = rand(1, 4.5) / (0.4 + 0.6 * this.level);
         if (Math.abs(n.at.z - eye.z) > 120) continue;
         // down the beach, towards the sea: past the squad's heads as often as short of them
         n.aim.set(n.at.x * 0.35 + rand(-24, 24), 0.1, Math.min(BOUNDS.maxZ, n.at.z + rand(18, 62)));
@@ -139,7 +140,7 @@ export class BattleFx {
   }
 
   /** A shell lands somewhere in view, never right on top of the player. */
-  shell(camera, fx, audio) {
+  shell(camera, fx, audio, game) {
     camera.getWorldDirection(_forward);
     _forward.y = 0;
     _forward.normalize();
@@ -148,9 +149,11 @@ export class BattleFx {
     const z = Math.max(BOUNDS.minZ + 4, Math.min(BOUNDS.maxZ + 14, camera.position.z + _forward.z * ahead + _forward.x * side));
     if (Math.hypot(x - camera.position.x, z - camera.position.z) < 8) return;
     this.blast(x, z, fx, audio, rand(0.8, 1.35));
+    game?.quake(_at, 0.55, 24);
   }
 
-  blast(x, z, fx, audio, scale = 1) {
+  /** A shell bursting: `real` ones (assault.js) are the big ones. */
+  blast(x, z, fx, audio, scale = 1, real = false) {
     const sea = z > 40, k = this.level * fx.density;
     const y = sea ? 0.1 : this.collision.floorAt(x, z, 0.1, 0.1);
     _at.set(x, y + 0.5, z);
@@ -164,12 +167,23 @@ export class BattleFx {
     for (let i = 0; i < 22 * scale * k; i++) {
       fx.smoke.emit({ x, y: y + 0.3, z, vx: rand(-5, 5), vy: rand(3, 9), vz: rand(-5, 5), grav: 13, drag: 0.4, life: rand(0.7, 1.4), s0: 0.17, s1: 0.1, a: 1, r: r * 0.55, g: g * 0.55, b: b * 0.55 });
     }
+    if (real) {
+      // a second, taller spout and a ring of sand racing out along the ground
+      for (let i = 0; i < 26 * k; i++) {
+        fx.smoke.emit({ x: x + rand(-0.7, 0.7), y: y + 0.4, z: z + rand(-0.7, 0.7), vx: rand(-0.9, 0.9), vy: rand(9, 19), vz: rand(-0.9, 0.9), grav: 11, drag: 0.9, life: rand(1.2, 2.2), s0: 0.7, s1: rand(2.2, 3.4), a: 0.95, spin: rand(-1, 1), r: r * 0.8, g: g * 0.8, b: b * 0.8 });
+      }
+      for (let i = 0; i < 20 * k; i++) {
+        const a = (i / 20) * TAU, v = rand(7, 11);
+        fx.smoke.emit({ x, y: y + 0.25, z, vx: Math.cos(a) * v, vy: rand(0.2, 1), vz: Math.sin(a) * v, drag: 2.6, life: rand(0.6, 1.2), s0: 0.5, s1: 2.2, a: 0.7, r, g, b });
+      }
+    }
     if (!sea) {
+      fx.gibs?.clods(_at, real ? 22 : 7, real ? 1.1 : 0.8);
       for (let i = 0; i < 5 * k; i++) {
         fx.smoke.emit({ x: x + rand(-1, 1), y: y + 0.4, z: z + rand(-1, 1), vx: rand(-0.2, 0.9), vy: rand(0.4, 1.3), life: rand(2.5, 4.5), s0: 1, s1: rand(3, 4.5), a: 0.5, drag: 0.6, spin: rand(-0.4, 0.4), r: 0.14, g: 0.12, b: 0.11 });
       }
       fx.sparks(_at, _up, [5, 2.4, 0.6], 18 * this.level, 8, 0.09);
-      if (y < 0.05) this.crater(x, z, scale);
+      if (y < 0.05) this.crater(x, z, real ? scale * 1.15 : scale);
     }
     audio.play('shell', _at, scale);
   }

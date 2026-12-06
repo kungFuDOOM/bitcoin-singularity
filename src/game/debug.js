@@ -64,7 +64,7 @@ export function setupDebug(game, { deploy, params, input, tick, music, pipeline,
       return e.id;
     },
     /** Pieces of wreckage currently alive, and the share of the full pool in use. */
-    get wreckage() { return { pieces: game.fx.gibs?.count ?? 0, scale: game.fx.gibs?.scale ?? 0 }; },
+    get wreckage() { const g = game.fx.gibs; return { pieces: g ? g.count - g.sand : 0, scale: g?.scale ?? 0 }; },
     /** Numbered waves start in their district; one past the last is the core fight. */
     skipToWave(n) { if (game.state !== 'playing') deploy(false); game.skipToWave(n); },
     get spawnPoints() { return game.map.spawns; },

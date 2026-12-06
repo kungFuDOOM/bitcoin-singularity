@@ -176,11 +176,28 @@ function build(M, type) {
   return root;
 }
 
+/** The veteran of a type: the same geometry, its plate and lights swapped for blackened armour and amber. */
+function veteran(M, type) {
+  const root = prototype(M, type).clone(true);
+  const plateOf = { grunt: M.armor, phase: M.phaseArmor, sentinel: M.sentinelArmor, elite: M.eliteArmor }[type];
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.material === plateOf) o.material = M.veteranArmor;
+    else if (o.material === M.robotRed || o.material === M.phaseGlow) o.material = M.veteranGlow;
+  });
+  return root;
+}
+
+function prototype(M, type, armored = false) {
+  const key = armored ? `${type}+` : type;
+  if (!protos.has(key)) protos.set(key, armored ? veteran(M, type) : build(M, type));
+  return protos.get(key);
+}
+
 /** Robot facing +Z. Geometry is shared between every instance of a type. */
-export function createRobot(M, type) {
-  if (!protos.has(type)) protos.set(type, build(M, type));
-  const root = protos.get(type).clone(true);
-  const parts = Object.fromEntries(protos.get(type).userData.names.map((n) => [n, root.getObjectByName(n)]));
+export function createRobot(M, type, armored = false) {
+  const proto = prototype(M, type, armored), root = proto.clone(true);
+  const parts = Object.fromEntries(prototype(M, type).userData.names.map((n) => [n, root.getObjectByName(n)]));
   if (type === 'sentinel') root.scale.setScalar(1.42);
   return { root, parts, muzzle: new THREE.Vector3(-0.21, 1.4, 1.03) };
 }

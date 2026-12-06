@@ -189,6 +189,7 @@ export class Mirror {
     g.corpses = g.corpses.filter((c) => c.update(g, dt));
     g.ghosts = g.ghosts.filter((a) => a.update(dt, g.time));
     g.updateBolts(dt);
+    g.world.assault?.update(g, dt);
     g.muzzleT = Math.max(0, (g.muzzleT || 0) - dt);
     g.muzzleLight.intensity = g.muzzleT > 0 ? 30 : 0;
 
@@ -288,7 +289,8 @@ export class Mirror {
 
   spawn(row) {
     const g = this.g;
-    const e = new Enemy(g.scene, g.M, row.type, new THREE.Vector3(row.x, row.y, row.z), 1);
+    const e = new Enemy(g.scene, g.M, row.type, new THREE.Vector3(row.x, row.y, row.z), 1, { hard: g.map.hard, armored: row.armored });
+    g.world.robots?.add(e.model);
     e.hp = row.hp; e.maxHp = row.maxHp; e.spawnT = row.spawnT; e.yaw = row.yaw;
     this.enemies.set(row.id, e);
     if (row.spawnT > 0.3) {
@@ -414,7 +416,12 @@ export class Mirror {
       case 'dmg': g.hud.damageNumber(vec(a[0]), a[1], a[2]); return;
       case 'mark': g.hud.hitmarker(a[0], a[1]); g.rumble(a[0] ? 0.5 : 0.2, a[1] ? 0.8 : 0.4, a[0] ? 160 : 80); return;
       case 'popup': g.hud.popup(a[0], a[1], a[2]); return;
-      case 'hurt': g.hud.hurt(vec(a[0])); g.rumble(0.7, 0.4, 180); p.shake = Math.min(1, p.shake + 0.45); return;
+      case 'hurt':
+        g.hud.hurt(vec(a[0]), a[1]); g.rumble(0.7, 0.4, 180); p.shake = Math.min(1, p.shake + (a[1] ? 0.7 : 0.45));
+        if (a[1]) p.quake = Math.max(p.quake, 0.45);
+        return;
+      case 'mg': g.world.assault?.sweep(g, a[0], vec(a[1]), vec(a[2])); return;
+      case 'shell': g.world.assault?.shell(g, a[0][0], a[0][2], a[1]); return;
       case 'snd': g.audio.play(a[0], a[1] ? vec(a[1]) : null, a[2]); return;
     }
   }

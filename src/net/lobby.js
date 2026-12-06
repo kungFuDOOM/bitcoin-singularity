@@ -28,6 +28,7 @@ export class Lobby {
         <p>Up to four players, one squad. Host a game and share its code, or join a friend's.</p>
         <div class="me"><span>PLAYING AS</span><b></b><i class="wbadge"></i><button class="ghost" data-a="profile">CHANGE NAME</button></div>
         <div class="maps" role="group" aria-label="Map to host"><span>MAP</span>${MAP_IDS.map((id) => `<button class="ghost" data-a="map" data-map="${id}">${MAPS[id].label}</button>`).join('')}</div>
+        <div class="brutal"></div>
         <button class="cta" data-a="host">HOST A GAME</button>
         <div class="or">OR JOIN WITH A CODE</div>
         <div class="row">
@@ -81,6 +82,7 @@ export class Lobby {
   showMap() {
     const current = this.h.map();
     for (const b of this.panel.querySelectorAll('[data-map]')) b.setAttribute('aria-pressed', String(b.dataset.map === current));
+    this.panel.querySelector('.brutal').textContent = MAPS[current].warning || '';
   }
 
   showProfile() {
@@ -150,7 +152,7 @@ export class Lobby {
       );
     }
     tools.append(button('LEAVE', () => this.h.onLeave(), 'leave'));
-    this.bar.replaceChildren(head, el('div', 'map', room.map), list);
+    this.bar.replaceChildren(head, el('div', 'map', room.map), ...(room.warning ? [el('div', 'brutal', room.warning)] : []), list);
     if (room.waiting) this.bar.append(el('div', 'waiting', room.waiting));
     this.bar.append(tools);
   }

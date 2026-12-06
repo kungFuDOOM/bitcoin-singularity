@@ -46,7 +46,7 @@ export class RemotePlayer extends Player {
         damageNumber: (point, amount, head) => send('dmg', point, amount, head),
         hitmarker: (kill, head) => send('mark', kill, head),
         popup: (points, label = '', cls = '') => send('popup', points, label, cls),
-        hurt: (from) => send('hurt', from),
+        hurt: (from, heavy = false) => send('hurt', from, heavy),
       },
       audio: { play: (sound, pos = null, vol = 1) => send('snd', sound, pos, vol) },
     };

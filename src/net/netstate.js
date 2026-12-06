@@ -64,7 +64,7 @@ export function packWorld(g, hostName, state, objective, pickupId) {
     T: g.teammates.map((t) => [
       t.human ? t.name : 0, ...v3(t.pos), r3(t.human ? t.aimYaw : t.yaw), Math.ceil(t.hp), t.human ? humanFlags(t) : 0, r1(t.downT || 0),
     ]),
-    E: g.enemies.map((e) => [e.id, e.kind, ...v3(e.pos), r3(e.yaw), Math.round(e.hp), Math.round(e.maxHp), r2(Math.max(0, e.spawnT))]),
+    E: g.enemies.map((e) => [e.id, e.kind, ...v3(e.pos), r3(e.yaw), Math.round(e.hp), Math.round(e.maxHp), r2(Math.max(0, e.spawnT)), e.armored ? 1 : 0]),
     P: g.pickups.map((k) => [pickupId(k), k.type === 'qubit' ? 1 : 0, ...v3(k.mesh.position), r1(Math.min(9999, k.life)), k.mesh.scale.x > 1.1 ? 1 : 0]),
   };
 }
@@ -108,7 +108,7 @@ export function cleanSnapshot(s) {
       kills: int(me[12], 0, 1e5), waves: int(me[13], 0, WAVE_COUNT),
     },
     E: list(s.E, 40).filter((r) => Array.isArray(r) && own(TYPES, r[1])).map((r) => ({
-      id: int(r[0], 1, 1e9), type: r[1], x: pos(r[2]), y: pos(r[3]), z: pos(r[4]), yaw: num(r[5], -1e4, 1e4), hp: num(r[6], 0, 5000), maxHp: num(r[7], 1, 5000), spawnT: num(r[8], 0, 0.8),
+      id: int(r[0], 1, 1e9), type: r[1], x: pos(r[2]), y: pos(r[3]), z: pos(r[4]), yaw: num(r[5], -1e4, 1e4), hp: num(r[6], 0, 5000), maxHp: num(r[7], 1, 5000), spawnT: num(r[8], 0, 0.8), armored: !!r[9],
     })),
     P: list(s.P, 80).filter(Array.isArray).map((r) => ({ id: int(r[0], 1, 1e9), qubit: !!r[1], x: pos(r[2]), y: pos(r[3]), z: pos(r[4]), life: num(r[5], 0, 9999), crate: !!r[6] })),
   };
@@ -135,7 +135,10 @@ const EVENTS = {
   dmg: [20, (e) => [point(e[1]), int(e[2], 0, 999), !!e[3]]],
   mark: [20, (e) => [!!e[1], !!e[2]]],
   popup: [6, (e) => [typeof e[1] === 'number' ? int(e[1], 0, 1e6) : str(e[1], 12), str(e[2], 40), POPUP_CLASSES.has(e[3]) ? e[3] : '']],
-  hurt: [12, (e) => [point(e[1])]],
+  hurt: [24, (e) => [point(e[1]), !!e[2]]],
+  // HASH BEACH: a nest laid on a lane, and a shell on its way
+  mg: [8, (e) => [int(e[1], 0, 200), point(e[2]), point(e[3])]],
+  shell: [16, (e) => [point(e[1]), num(e[2], 0.2, 6)]],
   snd: [24, (e) => (SOUNDS.has(e[1]) ? [e[1], point(e[2]), num(e[3], 0, 1.5, 1)] : null)],
 };
 // events whose points may legitimately be missing

@@ -308,7 +308,7 @@ export function createSession(app) {
     if (!net) return null;
     if (net.role === 'host') {
       return {
-        role: 'host', code: net.code, locked: net.link.locked, map: MAPS[game.map.id].label,
+        role: 'host', code: net.code, locked: net.link.locked, map: MAPS[game.map.id].label, warning: MAPS[game.map.id].warning,
         players: [
           { name: net.name, coin: 'HOST', you: true, wallet: net.wallet },
           ...game.teammates.map((t, i) => ({ name: t.human ? t.name : null, coin: SQUAD[i].name, id: t.gid, wallet: !!t.walletBadge })),
@@ -317,7 +317,7 @@ export function createSession(app) {
     }
     const r = net.roster;
     return {
-      role: 'guest', code: net.code, map: MAPS[game.map.id].label, waiting: net.hostState === 'title' ? 'WAITING FOR HOST' : net.hostState === 'playing' ? '' : 'WAITING FOR HOST TO RESTART',
+      role: 'guest', code: net.code, map: MAPS[game.map.id].label, warning: MAPS[game.map.id].warning, waiting: net.hostState === 'title' ? 'WAITING FOR HOST' : net.hostState === 'playing' ? '' : 'WAITING FOR HOST TO RESTART',
       players: r ? [{ name: r.host, coin: 'HOST', wallet: r.hostWallet }, ...r.slots.map((n, i) => ({ name: i === net.slot ? net.name : n, coin: SQUAD[i].name, you: i === net.slot, wallet: i === net.slot ? net.wallet : r.wallets[i] }))] : [],
     };
   }

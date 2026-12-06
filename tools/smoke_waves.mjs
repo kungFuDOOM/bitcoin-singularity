@@ -145,13 +145,13 @@ for (const quality of ['high', 'low']) {
   })()`);
   console.log(`wreckage on ${quality}`, JSON.stringify(pieces));
   if (!pieces.pieces) failures.push(`${quality}: a destroyed machine left no wreckage`);
-  if (quality === 'high') await draw('machine-blowing-apart');
+  if (quality === 'high' && MAP === 'city') await draw('machine-blowing-apart');
   const flood = await page.evaluate(`(() => {
     const g = window.__game;
     for (let i = 0; i < 40; i++) g.explodeMachine('grunt', 5 + (i % 8));
     g.tick(1 / 60, 30);
     const full = g.wreckage;
-    g.tick(0.05, 140);
+    g.tick(0.05, ${MAP === 'beach' ? 260 : 140});
     return { full: full.pieces, later: g.wreckage.pieces, corpses: g.corpses.length };
   })()`);
   console.log(`flood on ${quality}`, JSON.stringify(flood));
@@ -160,6 +160,114 @@ for (const quality of ['high', 'low']) {
 await page.evaluate("window.__game.pipeline.setQuality('high')");
 
 if (MAP === 'beach') {
+  // a match at its quickest (every machine dies the moment it stands up, no break cut short):
+  // what the server's anti-cheat limits see of the beach (world/beach/data.js)
+  const quickest = await page.evaluate(`(() => {
+    const g = window.__game, G = g.raw;
+    G.reset(); G.state = 'playing'; g.godMode(true);
+    const running = [];
+    let kills = 0, guard = 0, wave = 0;
+    while (g.phase !== 'core' && guard++ < 20000) {
+      G.decrypt = 12;
+      g.tick(1 / 20, 1);
+      for (const e of [...G.enemies]) { G.damageEnemy(e, 1e9, { point: e.center(), dir: g.player.forward(), source: g.player }); kills++; }
+      if (g.wave !== wave && wave) running.push(kills);
+      wave = g.wave;
+    }
+    const atCore = G.time, from = G.reinforce;
+    for (let i = 0; i < 1200; i++) { G.decrypt = 12; g.tick(1 / 20, 1); for (const e of [...G.enemies]) G.damageEnemy(e, 1e9, { point: e.center(), dir: g.player.forward(), source: g.player }); }
+    return { seconds: Math.round(atCore), running, tally: g.player.tally.waves, coreMinute: G.reinforce - from, coreHp: G.core.maxHp };
+  })()`);
+  console.log('quickest run', JSON.stringify(quickest));
+  const server = [6, 15, 26, 39, 53, 69, 87, 106, 124];
+  if (quickest.running.length !== 9 || quickest.running.some((k, i) => k > server[i])) failures.push(`beach kill totals pass the server's: ${quickest.running}`);
+  if (quickest.seconds < 170) failures.push(`the beach core can be reached in ${quickest.seconds}s, too near the server's floor`);
+  if (quickest.coreMinute > 60 / 3.2 + 3) failures.push(`core reinforcements too fast: ${quickest.coreMinute} in a minute`);
+
+  // the fire that is real: a nest hurts someone in the open and not someone behind cover; a shell is announced
+  const fire = await page.evaluate(`(() => {
+    const g = window.__game, G = g.raw;
+    const stage = (x, z) => {
+      G.reset(); G.state = 'playing'; G.wave = 2; G.phase = 'wave'; G.queue = ['grunt']; G.spawnT = 1e9; g.godMode(false);
+      for (const t of G.teammates) { t.hp = 0; t.downT = 1e9; }
+      g.player.pos.set(x, 0, z); g.tick(1 / 60, 1);
+      G.world.assault.mgT = G.world.assault.shellT = 1e9;
+    };
+    // the seawall gun west of the middle, over open sand and then over a sandbag wall
+    const nest = G.world.nests.findIndex((n) => Math.abs(n.x + 14.8) < 2 && n.z > -46);
+    const sweep = (x, z, crouch) => {
+      stage(x, z);
+      g.player.crouched = crouch; g.player.eye = crouch ? 1 : 1.5;
+      const A = G.world.assault, v = g.player.pos.clone();
+      A.sweep(G, nest, v.clone().setX(x - 7), v.clone().setX(x + 7));
+      for (let i = 0; i < 260; i++) { g.player.pos.set(x, 0, z); g.player.sinceHit = 0; g.tick(1 / 60, 1); }
+      return Math.round(100 - g.player.hp);
+    };
+    const open = sweep(-15, -20, false), covered = sweep(-20, -40.35, true);
+    stage(0, 10);
+    G.world.assault.shell(G, 0.5, 10, 1.7);
+    g.tick(1 / 60, 90);
+    const before = g.player.hp;
+    g.tick(1 / 60, 30);
+    const shell = Math.round(before - g.player.hp);
+    // the opening seconds of a match: nothing real comes
+    G.reset(); G.state = 'playing';
+    let early = 0;
+    for (let i = 0; i < 600; i++) { g.tick(1 / 60, 1); if (G.world.assault.busy) early++; }
+    g.godMode(true);
+    return { nest, open, covered, shell, early, kills: g.kills };
+  })()`);
+  console.log('real fire', JSON.stringify(fire));
+  if (!(fire.open > 0 && fire.open <= 36)) failures.push(`a sweep over open sand did ${fire.open} damage`);
+  if (fire.covered) failures.push(`cover did not stop a sweep (${fire.covered} damage)`);
+  if (!(fire.shell > 20 && fire.shell < 100)) failures.push(`a direct shell did ${fire.shell} damage`);
+  if (fire.early) failures.push('real fire in the opening seconds');
+
+  /** A wave held still (nothing more spawning, no fire of its own) to stage the beach's. */
+  const battle = async (x, z, yaw, pitch, machines = []) => {
+    await pose(x, z, yaw, pitch, false);
+    await page.evaluate(`(() => {
+      const g = window.__game, G = g.raw;
+      G.phase = 'wave'; G.wave = 5; G.queue = ['grunt']; G.spawnT = 1e9;
+      for (const [type, x, z] of ${JSON.stringify(machines)}) { const e = G.spawnEnemy(type, G.player.pos.clone().set(x, 0, z)); e.spawnT = 0; e.sync(0); }
+      g.tick(1 / 60, 1);
+      G.world.assault.mgT = G.world.assault.shellT = 1e9;
+    })()`);
+  };
+  const still = (x, z, yaw, pitch) => page.evaluate(`(() => { const g = window.__game; g.player.pos.set(${x}, 0, ${z}); g.player.yaw = ${yaw}; g.player.pitch = ${pitch}; g.player.quake = 0; g.player.shake = 0; g.tick(1 / 600, 1); })()`);
+
+  await battle(0, 25, 0.04, -0.03, [['grunt+', -6, 3], ['grunt', 8, -2]]);
+  await page.evaluate("(() => { const g = window.__game, A = g.raw.world.assault; A.shell(g.raw, -4, 12, 1.7); A.shell(g.raw, 6.5, 14.5, 1.95); A.shell(g.raw, 1, -1, 2.2); g.tick(1 / 60, 84); })()");
+  await still(0, 25, 0.04, -0.03);
+  await draw('barrage-incoming');
+  await page.evaluate('window.__game.tick(1 / 60, 40)');
+  await still(0, 25, 0.04, -0.03);
+  await draw('barrage');
+
+  await battle(1, 24, 0, -0.12);
+  await page.evaluate("(() => { const g = window.__game; g.explodeMachine('sentinel+', 7.5); g.tick(1 / 60, 42); g.explodeMachine('grunt', 6); g.explodeMachine('phase', 10); g.tick(1 / 60, 16); })()");
+  await still(1, 24, 0, -0.12);
+  await draw('machine-blowing-apart');
+  await page.evaluate('window.__game.tick(1 / 60, 150)');
+  await still(1, 24, 0, -0.14);
+  await draw('burning-wrecks');
+
+  // the nests on the western bluffs and the seawall, laid on the sand in front of us
+  const bunkers = async (x, z, yaw, pitch, name) => {
+    await battle(x, z, yaw, pitch);
+    await page.evaluate(`(() => {
+      const g = window.__game, G = g.raw, A = G.world.assault, v = (x, z) => G.player.pos.clone().set(x, 0, z);
+      const near = G.world.nests.map((n, i) => ({ n, i, d: Math.hypot(n.x - ${x} + 25, n.z - ${z} + 22) })).sort((a, b) => a.d - b.d).slice(0, 3);
+      near.forEach(({ i }, k) => A.sweep(G, i, v(${x} - 11 + k * 3, ${z} - 9 - k * 5), v(${x} + 3 + k * 3, ${z} - 12 - k * 4)));
+      g.tick(1 / 60, 118);
+    })()`);
+    await still(x, z, yaw, pitch);
+    await draw(name);
+  };
+  await bunkers(4, 24, 0.62, 0.06, 'bluff-bunkers');
+  await bunkers(0, 8, 0, 0.07, 'seawall-guns');
+  await page.evaluate("window.__game.godMode(true)");
+
   // the ramps: up while waiting, falling as the first wave starts
   await page.evaluate("(() => { const g = window.__game, G = g.raw; G.reset(); G.state = 'playing'; g.godMode(true); g.tick(0.05, 20); })()");
   await draw('landing-ramps-up');
@@ -190,27 +298,54 @@ if (MAP === 'beach') {
   })()`);
   await draw('beach-under-fire');
 
-  await pose(8.9, 26.2, 0.5, -0.34, false);
+  // close-ups of the dressings, without our own rifle in front of them
+  const viewmodel = (on) => page.evaluate(`window.__game.raw.viewmodel.scene.visible = ${on}`);
+  await viewmodel(false);
+  await pose(7.5, 25.9, 0.13, -0.38, false);
   await draw('wounded-missing-arm');
-  await pose(-8.1, 21.5, 0.38, -0.32, false);
+  await pose(-9.9, 21.1, -0.27, -0.38, false);
   await draw('wounded-missing-leg');
+  await pose(11.4, 29.6, 0.08, -0.62, false);
+  await draw('wounded-on-back');
+  await pose(-0.6, 32.6, 0.72, -0.33, false);
+  await draw('wounded-dragged');
+  await pose(2.5, 35.5, 0.12, -0.2, false);
+  await draw('wounded-group');
   await pose(7.8, -41.4, 0.1, -0.3, false);
   await draw('wounded-at-seawall');
+  await viewmodel(true);
   const limbs = await page.evaluate('window.__game.wounded.filter((w) => w[4]).length');
   console.log('wounded missing a limb:', limbs);
 
   // a downed AI squadmate is short a limb, and whole again once revived
   await pose(0, 30, 0, -0.2);
-  await page.evaluate("(() => { const g = window.__game, t = g.teammates[1]; t.pos.set(0.6, 0, 26.6); t.hp = 0; t.downT = 9999; g.tick(1 / 30, 30); })()");
+  await page.evaluate("(() => { const g = window.__game, t = g.teammates[1]; t.model.forceLoss = 'armL'; t.pos.set(0.6, 0, 27.4); t.yaw = 0.2; t.hp = 0; t.downT = 18; g.player.pitch = -0.45; g.tick(1 / 30, 30); })()");
   await draw('downed-teammate');
+  const mended = await page.evaluate("(() => { const g = window.__game, t = g.teammates[1]; const lost = !!t.model.variant && !t.model.body.visible; t.revive(g.raw); delete t.model.forceLoss; g.tick(1 / 30, 3); return { lost, whole: t.model.body.visible && !t.model.variant }; })()");
+  if (!mended.lost || !mended.whole) failures.push(`a downed squad mate's limb: ${JSON.stringify(mended)}`);
 
-  await pose(2, -88, 0.72, 0.13);
-  await page.evaluate('window.__game.tick(1 / 30, 40)');
-  await draw('bluff-bunkers');
+  await bunkers(2, -90, 0.72, 0.13, 'upper-bluffs');
+  await pose(0, 45, 0, 0.04);
+  await page.evaluate('window.__game.tick(1 / 30, 60)');
+  await draw('view-from-the-boat');
 }
 
 await page.open(`?shot=core&map=${MAP}`);
 await page.evaluate('window.__game.tick(0.05, 4)');
+if (MAP === 'beach') {
+  // the brutal one: a Warden and veterans on us, shells marked and a nest sweeping
+  await page.evaluate(`(() => {
+    const g = window.__game, G = g.raw, A = G.world.assault, p = g.player, at = p.pos.clone(), yaw = p.yaw, pitch = p.pitch;
+    g.godMode(true);
+    const v = (x, z) => at.clone().set(at.x + x, 0, at.z + z);
+    for (const [type, x, z] of [['elite', -4.5, -8], ['grunt+', 4, -7], ['sentinel+', 7, -11]]) { const e = G.spawnEnemy(type, v(x, z)); e.spawnT = 0; e.sync(0); }
+    A.mgT = A.shellT = 1e9;
+    g.tick(1 / 30, 20);
+    A.shell(G, at.x - 6.5, at.z - 6, 0.6); A.shell(G, at.x + 3.5, at.z - 4.5, 1.7);
+    g.tick(1 / 60, 52);
+    p.pos.copy(at); p.yaw = yaw; p.pitch = 0.1; p.quake = 0; p.shake = 0; g.tick(1 / 600, 1);
+  })()`);
+}
 await draw('core-fight');
 for (const [w, h, suffix] of SIZES) {
   await page.size(w, h);

@@ -114,6 +114,14 @@ export class Audio {
         this.burst(o, { f0: 500, f1: 60, dur: 0.7, gain: 1.1 });
         this.tone(o, { f0: 70, f1: 30, dur: 0.55, gain: 0.9 });
         break;
+      case 'whistle':
+        this.tone(o, { type: 'sine', f0: 2300, f1: 520, dur: 1.5, gain: 0.3 });
+        this.tone(o, { type: 'triangle', f0: 2340, f1: 540, dur: 1.5, gain: 0.12 });
+        break;
+      case 'mgwarn':
+        for (const delay of [0, 0.18, 0.36]) this.tone(o, { type: 'square', f0: 1250, f1: 1180, dur: 0.09, gain: 0.2, delay });
+        this.burst(o, { type: 'bandpass', f0: 2200, f1: 900, dur: 0.12, gain: 0.6, q: 6, delay: 0.55 });
+        break;
       case 'mg':
         for (let i = 0; i < 6; i++) this.burst(o, { type: 'bandpass', f0: rand(900, 1300), f1: 260, dur: 0.07, gain: 0.55, delay: i * 0.085 });
         break;

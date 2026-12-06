@@ -21,6 +21,27 @@ const ZONES = [
   [0.43, 1.5, 0, 0.17, 'limb'], [-0.43, 1.5, 0, 0.17, 'limb'],
 ];
 
+const derived = new Map();
+
+/**
+ * A type's figures on a map that toughens its machines (`hard`, see world/beach/data.js),
+ * and for a veteran (`armored`). Without either it is the type as listed above.
+ */
+export function figures(type, hard = null, armored = false) {
+  const T = TYPES[type];
+  if (!hard) return T;
+  const key = `${type}${armored ? '+' : ''}`;
+  let out = derived.get(key);
+  if (!out) {
+    const m = hard.machine, a = armored ? hard.armored : { hp: 1, damage: 1, scale: 1, score: 1 };
+    derived.set(key, (out = {
+      ...T, hp: T.hp * m.hp * a.hp, damage: T.damage * m.damage * a.damage, speed: T.speed * m.speed, spread: T.spread * m.spread,
+      rest: T.rest.map((v) => v * m.rest), boltSpeed: T.boltSpeed * m.boltSpeed, lead: m.lead, scale: T.scale * a.scale, score: Math.round(T.score * a.score),
+    }));
+  }
+  return out;
+}
+
 const _c = new THREE.Vector3();
 // scratch vectors for thinking and firing; nothing may keep a reference to one
 const _eye = new THREE.Vector3(), _foe = new THREE.Vector3(), _to = new THREE.Vector3();
@@ -28,11 +49,12 @@ const _muzzle = new THREE.Vector3(), _aim = new THREE.Vector3();
 const _options = [];
 
 export class Enemy extends Actor {
-  constructor(scene, M, type, pos, hpScale = 1) {
-    const T = TYPES[type];
+  constructor(scene, M, type, pos, hpScale = 1, { hard = null, armored = false } = {}) {
+    const T = figures(type, hard, armored);
     super(type, 'machine', T.hp * hpScale, T.radius);
     this.T = T;
-    this.model = createRobot(M, type);
+    this.armored = armored;
+    this.model = createRobot(M, type, armored);
     scene.add(this.model.root);
     this.pos.copy(pos);
     this.spawnT = 0.8;
@@ -185,7 +207,7 @@ export class Enemy extends Actor {
     this.model.root.updateMatrixWorld(true);
     const muzzle = this.model.parts.torso.parent.localToWorld(_muzzle.copy(this.model.muzzle));
     const aim = t.center(_aim);
-    const lead = (muzzle.distanceTo(aim) / this.T.boltSpeed) * rand(0, 0.7);
+    const lead = (muzzle.distanceTo(aim) / this.T.boltSpeed) * rand(...(this.T.lead || [0, 0.7]));
     aim.addScaledVector(t.vel, lead);
     const dir = aim.sub(muzzle).normalize();
     const s = this.T.spread * (t.sprinting ? 1.6 : 1);

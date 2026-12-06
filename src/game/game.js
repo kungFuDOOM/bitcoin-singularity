@@ -57,6 +57,7 @@ export class Game {
   constructor({ scene, camera, world, map, fx, audio, music, hud, viewmodel, materials }) {
     Object.assign(this, { scene, camera, world, map, fx, audio, music, hud, viewmodel, M: materials });
     this.core = new SingularityCore(world.container, world, materials);
+    this.tuneCore();
     this.nav = new Nav(world.collision);
     this.player = new Player();
     this.teammates = SQUAD.map((d) => new Teammate(scene, materials, d));
@@ -90,8 +91,20 @@ export class Game {
     this.world = world;
     this.map = map;
     this.core = new SingularityCore(world.container, world, this.M);
+    this.tuneCore();
     this.nav = new Nav(world.collision);
     this.reset();
+  }
+
+  /** A brutal map's core takes more breaking. */
+  tuneCore() {
+    if (this.map.hard) this.core.maxHp = this.map.hard.core.hp;
+  }
+
+  /** Shakes this screen's camera for something violent at `at`, fading to nothing at `range` metres. */
+  quake(at, strength, range) {
+    const p = this.player, d = Math.hypot(at.x - p.pos.x, at.z - p.pos.z);
+    if (d < range) p.quake = Math.min(1, Math.max(p.quake, strength * (1 - d / range)));
   }
 
   /** Whether any human stands within `radius` of a spot on the ground. */
@@ -144,6 +157,7 @@ export class Game {
       if (start) t.pos.set(start.squad[i][0], 0, start.squad[i][1]);
     });
     this.world.battle?.clear();
+    this.world.assault?.reset();
     this.wave = 0; this.phase = 'intermission'; this.timer = 4;
     this.queue = []; this.spawnT = 0; this.kills = 0; this.score = 0; this.headshots = 0;
     this.endT = 0; this.time = 0;
@@ -174,6 +188,7 @@ export class Game {
     for (let i = 0; i < w.sentinel; i++) this.queue.splice(Math.floor(regular * (0.4 + (0.5 * i) / w.sentinel)) + i, 0, 'sentinel');
     // the Warden walks in once the wave is under way
     for (let i = 0; i < (w.elite || 0); i++) this.queue.splice(Math.floor(this.queue.length * 0.35), 0, 'elite');
+    if (this.map.hard) this.armour(w.armored || 0);
     this.spawnT = 0.2;
     this.hud.banner(`WAVE ${n}`, this.map.notes[n - 1]);
     if (n === 1 && this.map.intro) this.hud.toast(...this.map.intro);
@@ -188,12 +203,21 @@ export class Game {
     }
   }
 
+  /** Turns `count` of the queued ordinary machines into veterans ('+'), spread through the wave. */
+  armour(count) {
+    const open = this.queue.flatMap((type, i) => (type === 'elite' ? [] : [i]));
+    const n = Math.min(count, open.length);
+    for (let k = 0; k < n; k++) this.queue[open[Math.floor(((k + 0.7) * open.length) / n)]] += '+';
+  }
+
   startCorePhase() {
     this.wave = this.waveCount + 1;
     this.phase = 'core';
     this.core.shielded = false;
-    this.queue = []; this.spawnT = 3;
-    for (const h of this.humans()) h.reserve = 270;
+    const hard = this.map.hard;
+    this.queue = []; this.spawnT = hard ? hard.core.first : 3;
+    this.reinforce = 0;
+    for (const h of this.humans()) h.reserve = hard ? hard.ammo.core : 270;
     this.emit('stage', 'core');
     this.hud.banner('QUANTUM SHIELD DOWN', 'Destroy the core');
     this.hud.objective('QUANTUM SHIELD DOWN — DESTROY THE CORE');
@@ -232,6 +256,7 @@ export class Game {
     if (this.decrypt >= 100) { this.decrypt = DECRYPT.start; this.warned = 0; }
     for (const b of this.bolts) this.scene.remove(b.mesh);
     this.bolts.length = 0;
+    this.world.assault?.reset();
     const count = this.waveCount, wave = Math.max(1, Math.min(count + 1, n | 0));
     this.teleport(this.map.areas[Math.min(wave, count) - 1]);
     if (wave > count) this.startCorePhase();
@@ -259,7 +284,9 @@ export class Game {
     this.invalidateShadows();
   }
 
-  spawnEnemy(type, at) {
+  /** `kind` is a type of machine, with a '+' for a veteran of it. */
+  spawnEnemy(kind, at) {
+    const armored = kind.endsWith('+'), type = armored ? kind.slice(0, -1) : kind;
     if (!at) {
       const near = this.humans().filter((h) => h.alive);
       if (!near.length) near.push(this.player);
@@ -280,7 +307,8 @@ export class Game {
       if (gap([at.x, at.z]) <= 24) at.set(spot[0], 0, spot[1]);
     }
     const toughness = 1 + Math.max(0, this.wave - 1) * HP_PER_WAVE;
-    const e = new Enemy(this.scene, this.M, type, at, toughness * (type === 'elite' ? this.map.waves[this.wave - 1]?.eliteHp || 1 : 1));
+    const e = new Enemy(this.scene, this.M, type, at, toughness * (type === 'elite' ? this.map.waves[this.wave - 1]?.eliteHp || 1 : 1), { hard: this.map.hard, armored });
+    this.world.robots?.add(e.model);
     this.world.collision.resolve(e.pos, e.radius);
     this.enemies.push(e);
     const c = e.center();
@@ -404,7 +432,8 @@ export class Game {
       this.score += Math.round(e.T.score * 0.25);
       if (Math.random() < 0.25) this.hud.callout(source.name, pick(['Got one!', 'Scrap metal!', 'To the moon!', 'Few understand.']));
     }
-    if (e.T.heavy || Math.random() < 0.42) this.dropAmmo(e.pos);
+    const scarce = this.map.hard?.ammo;
+    if (e.T.heavy ? !scarce || Math.random() < scarce.heavyDrop : Math.random() < (scarce ? scarce.drop : 0.42)) this.dropAmmo(e.pos);
     if (this.phase !== 'victory' && Math.random() < OVERCHARGE.dropChance) this.dropQubit(new THREE.Vector3(e.pos.x + 0.7, e.pos.y, e.pos.z));
     return true;
   }
@@ -514,12 +543,14 @@ export class Game {
     }
   }
 
-  hurtPlayer(amount, from, p = this.player) {
+  /** `heavy`: a machine-gun nest or a shell, which is felt far more than a bolt. */
+  hurtPlayer(amount, from, p = this.player, heavy = false) {
     if (!p.alive || this.phase === 'victory' || this.phase === 'cracked') return;
-    this.hudFor(p).hurt(from);
+    this.hudFor(p).hurt(from, heavy);
     this.audioFor(p).play('hurt');
     this.rumbleFor(p, 0.7, 0.4, 180);
-    p.shake = Math.min(1, p.shake + 0.45);
+    p.shake = Math.min(1, p.shake + (heavy ? 0.7 : 0.45));
+    if (heavy && p === this.player) p.quake = Math.max(p.quake, 0.45);
     if (p.god) return;
     p.hp = Math.max(0, p.hp - amount);
     p.sinceHit = 0;
@@ -581,14 +612,15 @@ export class Game {
     this.reached = false;
     const next = this.area;
     // these last through the break and well into the wave
-    for (const [x, z] of next.ammo) {
+    const hard = this.map.hard;
+    for (const [x, z] of hard ? next.ammo.slice(0, hard.ammo.crates) : next.ammo) {
       const { mesh } = this.dropAmmo({ x, z }, BREAK + 30);
       mesh.scale.setScalar(1.35);
       mesh.add(this.crateTag.create());
     }
     this.music.intermission();
     this.emit('stage', 'break');
-    this.hud.banner('WAVE CLEARED', `NEXT: ${next.name} — ammo and health restored`);
+    this.hud.banner('WAVE CLEARED', `NEXT: ${next.name} — ${hard ? 'patch up and move' : 'ammo and health restored'}`);
   }
 
   /** A walkable, visible point in front of the player. */
@@ -663,9 +695,10 @@ export class Game {
       k.mesh.position.y = 0.5 + Math.sin(this.time * 3 + k.life) * 0.1;
       const taker = humans.find((h) => h.alive && h.reserve < 270 && gap(h) < 1.3);
       if (taker) {
-        taker.reserve = Math.min(270, taker.reserve + 60);
+        const box = this.map.hard?.ammo.box ?? 60;
+        taker.reserve = Math.min(270, taker.reserve + box);
         this.audioFor(taker).play('pickup');
-        this.hudFor(taker).popup('+60', 'AMMO', 'ammo');
+        this.hudFor(taker).popup(`+${box}`, 'AMMO', 'ammo');
       }
       if (taker || k.life <= 0) { this.scene.remove(k.mesh); return false; }
       return true;
@@ -707,42 +740,80 @@ export class Game {
     }
   }
 
+  /** The line under OBJECTIVE during a wave or the wait for one. */
+  objectiveText() {
+    const area = this.area;
+    if (this.phase === 'wave') {
+      const left = this.queue.length + this.enemies.length;
+      // a brutal map names the ground being fought for
+      const lead = this.map.hard && area ? `${this.reached ? 'HOLD' : 'MOVE TO'} ${area.name}` : 'STOP THE QUANTUM DECRYPTION';
+      return `${lead} — ${left} ${left === 1 ? 'machine' : 'machines'} remaining`;
+    }
+    const lead = this.wave === 0 ? 'STOP THE QUANTUM DECRYPTION — first contact' : `${this.reached ? 'HOLD' : 'MOVE TO'} ${area.name}`;
+    // a countdown only for a real break: tests and set pieces hold the game with a huge timer
+    if (!(this.timer <= BREAK)) return lead;
+    return `${lead}${this.wave === 0 ? '' : ' — next wave'} in ${Math.max(0, Math.ceil(this.timer))}…`;
+  }
+
   updateWaves(dt) {
     const living = this.enemies.length;
-    const area = this.area;
+    const area = this.area, hard = this.map.hard;
     if (area && this.humanNear(area.at[0], area.at[1], AREA_RADIUS)) this.reached = true;
     if (this.phase === 'intermission') {
       this.timer -= dt;
       this.music.countdown(musicLevel(this.wave + 1), this.timer);
-      const lead = this.wave === 0 ? 'STOP THE QUANTUM DECRYPTION — first contact' : `${this.reached ? 'HOLD' : 'MOVE TO'} ${area.name} — next wave`;
-      this.hud.objective(`${lead} in ${Math.max(0, Math.ceil(this.timer))}…`);
+      this.hud.objective(this.objectiveText());
       if (this.timer <= 0) this.startWave(this.wave + 1);
     } else if (this.phase === 'wave') {
       const w = this.map.waves[this.wave - 1];
       this.spawnT -= dt;
-      if (this.queue.length && living < w.alive && this.spawnT <= 0) { this.spawnT = rand(0.6, 1.5); this.spawnEnemy(this.queue.shift()); }
-      const left = this.queue.length + living;
-      this.hud.objective(`STOP THE QUANTUM DECRYPTION — ${left} ${left === 1 ? 'machine' : 'machines'} remaining`);
-      if (!this.queue.length && !living) {
+      if (this.queue.length && living < w.alive && this.spawnT <= 0) { this.spawnT = rand(...(hard ? hard.spawnGap : [0.6, 1.5])); this.spawnEnemy(this.queue.shift()); }
+      this.hud.objective(this.objectiveText());
+      // (the brutal map also counts one that stood up this very frame)
+      if (!this.queue.length && !(hard ? this.enemies.length : living)) {
         this.score += 500 * this.wave;
         for (const h of this.humans()) h.tally.waves++;
         this.pushDecryption(DECRYPT.waveClear);
         this.hud.popup(500 * this.wave, 'WAVE BONUS');
         if (!this.player.alive) this.reviveHuman(this.player);
-        this.player.reserve = Math.max(this.player.reserve, 180);
-        this.player.hp = this.player.maxHp;
-        for (const t of this.teammates) { if (!t.alive) t.revive(this); t.hp = t.maxHp; if (t.kind === 'player') t.reserve = Math.max(t.reserve, 180); }
+        const rounds = hard ? hard.ammo.clear : 180;
+        this.player.reserve = Math.max(this.player.reserve, rounds);
+        this.player.hp = hard ? Math.min(this.player.maxHp, this.player.hp + hard.waveHeal) : this.player.maxHp;
+        for (const t of this.teammates) {
+          if (!t.alive) t.revive(this);
+          const human = t.kind === 'player';
+          t.hp = hard && human ? Math.min(t.maxHp, t.hp + hard.waveHeal) : t.maxHp;
+          if (human) t.reserve = Math.max(t.reserve, rounds);
+        }
         if (this.wave >= this.waveCount) this.startCorePhase();
         else this.startBreak();
       }
     } else if (this.phase === 'core') {
       this.spawnT -= dt;
-      if (this.spawnT <= 0 && living < 8) {
-        this.spawnT = 3.2;
+      if (this.spawnT <= 0 && living < (hard ? hard.core.alive : 8)) {
         this.reinforce = (this.reinforce || 0) + 1;
-        this.spawnEnemy(this.reinforce % 8 === 0 ? 'sentinel' : this.reinforce % 3 === 0 ? 'phase' : 'grunt');
+        const n = this.reinforce;
+        if (hard) {
+          this.spawnT = hard.core.cadence[(n - 1) % hard.core.cadence.length];
+          this.spawnEnemy(this.reinforcement(n));
+        } else {
+          this.spawnT = 3.2;
+          this.spawnEnemy(n % 8 === 0 ? 'sentinel' : n % 3 === 0 ? 'phase' : 'grunt');
+        }
       }
     }
+  }
+
+  /** The `n`th machine a brutal map sends into its core fight. */
+  reinforcement(n) {
+    const core = this.map.hard.core;
+    if ((n - 1) % core.wardenEvery === 0 && this.enemies.filter((e) => e.kind === 'elite').length < core.wardens) {
+      this.hud.toast('LASER EYES', 'Warden on the core! Break it!', true);
+      return 'elite';
+    }
+    if (n % 5 === 0) return 'sentinel';
+    const type = n % 3 === 0 ? 'phase' : 'grunt';
+    return n % 2 === 0 ? `${type}+` : type;
   }
 
   update(dt, cmd) {
@@ -762,6 +833,7 @@ export class Game {
       }
       if (this.endT <= 0) this.onEnd(this.phase === 'victory');
     } else this.updateWaves(dt);
+    this.world.assault?.update(this, dt);
     this.marker.update(this.phase === 'intermission' && this.wave > 0 ? this.area : null, p, this.time);
     for (const t of this.teammates) t.update(this, dt, this.time);
     for (const e of this.enemies) e.update(this, dt, this.time);
