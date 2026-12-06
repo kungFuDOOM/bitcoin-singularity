@@ -8,10 +8,12 @@
 // the sender disconnected, and room codes are long enough that strangers can't guess them.
 
 import { cleanName } from './profileName.js';
+import { isMap } from '../world/mapIds.js';
 
 // Bump when the snapshot format or the map changes, so old and new versions of the game
 // don't try to play together.
-export const PROTOCOL = 3;
+export const PROTOCOL = 4; // 4: a second map, named in the hello and every snapshot
+const OTHER_VERSION = 'Your friend is on a different version — refresh both games';
 export const MAX_GUESTS = 3;
 export const CODE_LENGTH = 8; // 24^8: about 110 billion codes
 const PREFIX = 'bvs-';
@@ -132,7 +134,7 @@ function rateLimiter(perSec) {
 }
 
 // The host: runs the game and accepts up to MAX_GUESTS guests.
-//   handlers: onJoin(id, name, wallet), onLeave(id), onInput(id, msg), onError(text)
+//   handlers: onJoin(id, name, wallet), onLeave(id), onInput(id, msg), onError(text), map()
 export class Host {
   constructor(handlers) {
     this.h = handlers;
@@ -222,7 +224,7 @@ export class Host {
       const id = ['net1', 'net2', 'net3'].find((x) => !this.conns.has(x)); // ids are reused
       conn.gid = id;
       this.conns.set(id, conn);
-      conn.send(JSON.stringify({ t: 'hello', you: id, v: PROTOCOL }));
+      conn.send(JSON.stringify({ t: 'hello', you: id, v: PROTOCOL, map: this.h.map() }));
       // the name is re-checked with the full username rules; `w` only asks for a lobby badge
       this.h.onJoin(id, cleanName(meta.n), meta.w === 1);
     });
@@ -283,7 +285,7 @@ export class Guest {
     this.h = handlers;
   }
 
-  // Resolves with this guest's id on the host ('net1', ...).
+  // Resolves with this guest's id on the host ('net1', ...); `map` is then the host's map.
   async join(code, name, wallet = false) {
     code = cleanCode(code);
     if (code.length !== CODE_LENGTH) throw new Error(`Room codes are ${CODE_LENGTH} letters.`);
@@ -316,9 +318,10 @@ export class Guest {
           if (!settled) {
             if (m.t === 'full') { fail('That game is full.'); return; }
             if (m.t === 'locked') { fail('The host has locked that game.'); return; }
-            if (m.t === 'version') { fail('You and the host have different versions of the game. Both of you refresh the page.'); return; }
+            if (m.t === 'version') { fail(OTHER_VERSION); return; }
             if (m.t !== 'hello' || typeof m.you !== 'string' || !/^net\d{1,4}$/.test(m.you)) return;
-            if (m.v !== PROTOCOL) { fail('You and the host have different versions of the game. Both of you refresh the page.'); return; }
+            if (m.v !== PROTOCOL || !isMap(m.map)) { fail(OTHER_VERSION); return; }
+            this.map = m.map;
             settled = true;
             clearTimeout(timer);
             resolve(m.you);

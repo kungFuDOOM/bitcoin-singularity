@@ -131,7 +131,9 @@ export class Teammate extends Actor {
     const goal = _goal.set(p.pos.x + cy * sx - sy * sz, 0, p.pos.z - sy * sx - cy * sz);
     if (!game.nav.isFree(goal.x, goal.z)) goal.set(p.pos.x + cy * sx * 0.5, 0, p.pos.z - sy * sx * 0.5);
     const away = Math.hypot(goal.x - this.pos.x, goal.z - this.pos.z);
-    const moving = away > (this.target ? 4 : 1.1);
+    // on a map with a landing, the squad stays aboard until the ramps drop
+    const aboard = game.wave === 0 && !!game.map.start;
+    const moving = !aboard && away > (this.target ? 4 : 1.1);
     if (moving) this.strafeGoal = null;
     else if (this.target) {
       if (!this.strafeGoal || Math.random() < dt * 0.6) {
@@ -142,7 +144,7 @@ export class Teammate extends Actor {
     }
     const speed = Math.min(8.8, 2.6 + away * 0.9);
     // standing in the line of fire, or about to strafe into it, means stepping out to the flank
-    let aside = moving ? null : flankOfAny(game, this.pos, sx) || (this.strafeGoal && flankOfAny(game, this.strafeGoal, sx));
+    let aside = moving || aboard ? null : flankOfAny(game, this.pos, sx) || (this.strafeGoal && flankOfAny(game, this.strafeGoal, sx));
     if (aside) {
       if (!game.nav.isFree(aside.x, aside.z)) aside = goal;
       this.strafeGoal = null;
@@ -151,8 +153,8 @@ export class Teammate extends Actor {
     this.separateFrom(game.player, dt);
     this.separate(game.teammates, dt);
     this.separate(game.enemies, dt);
-    this.stuckT = away > 14 ? this.stuckT + dt : 0;
-    if (away > 38 || this.stuckT > 7) this.revive(game, true);
+    this.stuckT = !aboard && away > 14 ? this.stuckT + dt : 0;
+    if (!aboard && (away > 38 || this.stuckT > 7)) this.revive(game, true);
 
     const hs = Math.hypot(this.vel.x, this.vel.z);
     let face = this.yaw;

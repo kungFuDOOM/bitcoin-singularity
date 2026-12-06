@@ -4,10 +4,9 @@ import { Teammate, SQUAD } from '../entities/teammate.js';
 import { Enemy } from '../entities/enemy.js';
 import { SingularityCore } from '../entities/core.js';
 import { Nav } from '../world/nav.js';
-import { SPAWNS } from '../world/world.js';
-import { AREAS, AREA_RADIUS, CORE_SPAWNS, AreaMarker, CrateTag } from '../world/areas.js';
+import { AREA_RADIUS, AreaMarker, CrateTag } from '../world/areas.js';
 import { BOUNDS } from '../world/layout.js';
-import { WAVES, WAVE_COUNT, WAVE_NOTES, musicLevel } from './waves.js';
+import { WAVES, musicLevel } from './waves.js';
 import { rbox } from '../render/builder.js';
 import { OVERCHARGE, createQubit, animateQubit } from '../entities/quantum.js';
 import { CYAN, VIOLET } from '../render/quantumTextures.js';
@@ -54,9 +53,10 @@ export class Game {
   mirror = null;
   match = 0;
 
-  constructor({ scene, camera, world, fx, audio, music, hud, viewmodel, materials }) {
-    Object.assign(this, { scene, camera, world, fx, audio, music, hud, viewmodel, M: materials });
-    this.core = new SingularityCore(scene, world, materials);
+  /** `map` is an entry of MAPS (world/maps.js) and `world` the one built for it. */
+  constructor({ scene, camera, world, map, fx, audio, music, hud, viewmodel, materials }) {
+    Object.assign(this, { scene, camera, world, map, fx, audio, music, hud, viewmodel, M: materials });
+    this.core = new SingularityCore(world.container, world, materials);
     this.nav = new Nav(world.collision);
     this.player = new Player();
     this.teammates = SQUAD.map((d) => new Teammate(scene, materials, d));
@@ -79,6 +79,18 @@ export class Game {
     this.marker = new AreaMarker(scene);
     this.crateTag = new CrateTag();
     this.state = 'title';
+    this.reset();
+  }
+
+  /** Numbered waves on this map; the core fight comes after the last. */
+  get waveCount() { return this.map.waves.length; }
+
+  /** Moves the match to another map, whose world is already built. The old world must be disposed. */
+  setMap(world, map) {
+    this.world = world;
+    this.map = map;
+    this.core = new SingularityCore(world.container, world, this.M);
+    this.nav = new Nav(world.collision);
     this.reset();
   }
 
@@ -125,7 +137,13 @@ export class Game {
     this.shieldHint = false; this.reinforce = 0; this.muzzleT = 0;
     this.core.reset();
     this.player.reset();
-    for (const t of this.teammates) t.reset(this.player.pos);
+    const start = this.map.start;
+    if (start) this.player.pos.set(start.x, 0, start.z);
+    this.teammates.forEach((t, i) => {
+      t.reset(this.player.pos);
+      if (start) t.pos.set(start.squad[i][0], 0, start.squad[i][1]);
+    });
+    this.world.battle?.clear();
     this.wave = 0; this.phase = 'intermission'; this.timer = 4;
     this.queue = []; this.spawnT = 0; this.kills = 0; this.score = 0; this.headshots = 0;
     this.endT = 0; this.time = 0;
@@ -139,15 +157,15 @@ export class Game {
 
   /** The area of the current wave, or of the coming one during a break. Null in the core fight. */
   get area() {
-    if (this.phase === 'intermission') return AREAS[this.wave] || null;
-    return this.phase === 'wave' ? AREAS[this.wave - 1] : null;
+    if (this.phase === 'intermission') return this.map.areas[this.wave] || null;
+    return this.phase === 'wave' ? this.map.areas[this.wave - 1] : null;
   }
 
   startWave(n) {
     this.invalidateShadows();
     this.wave = n;
     this.phase = 'wave';
-    const w = WAVES[n - 1];
+    const w = this.map.waves[n - 1];
     this.queue = Array(w.grunt).fill('grunt');
     const phased = w.phase || 0;
     // the first Phase Drone arrives early so the new threat is met straight away
@@ -157,7 +175,8 @@ export class Game {
     // the Warden walks in once the wave is under way
     for (let i = 0; i < (w.elite || 0); i++) this.queue.splice(Math.floor(this.queue.length * 0.35), 0, 'elite');
     this.spawnT = 0.2;
-    this.hud.banner(`WAVE ${n}`, WAVE_NOTES[n - 1]);
+    this.hud.banner(`WAVE ${n}`, this.map.notes[n - 1]);
+    if (n === 1 && this.map.intro) this.hud.toast(...this.map.intro);
     this.audio.play('wave');
     this.music.waveStart(musicLevel(n));
     this.emit('wave', n);
@@ -170,7 +189,7 @@ export class Game {
   }
 
   startCorePhase() {
-    this.wave = WAVE_COUNT + 1;
+    this.wave = this.waveCount + 1;
     this.phase = 'core';
     this.core.shielded = false;
     this.queue = []; this.spawnT = 3;
@@ -213,9 +232,9 @@ export class Game {
     if (this.decrypt >= 100) { this.decrypt = DECRYPT.start; this.warned = 0; }
     for (const b of this.bolts) this.scene.remove(b.mesh);
     this.bolts.length = 0;
-    const wave = Math.max(1, Math.min(WAVE_COUNT + 1, n | 0));
-    this.teleport(AREAS[Math.min(wave, WAVE_COUNT) - 1]);
-    if (wave > WAVE_COUNT) this.startCorePhase();
+    const count = this.waveCount, wave = Math.max(1, Math.min(count + 1, n | 0));
+    this.teleport(this.map.areas[Math.min(wave, count) - 1]);
+    if (wave > count) this.startCorePhase();
     else this.startWave(wave);
   }
 
@@ -247,20 +266,21 @@ export class Game {
       const gap = ([x, z]) => Math.min(...near.map((h) => Math.hypot(x - h.pos.x, z - h.pos.z)));
       const clear = (s) => gap(s) > 24;
       // waves arrive from the spawn points round their area; the core calls in from round its arena
-      const area = this.phase === 'wave' ? AREAS[this.wave - 1] : null;
-      let pool = (area ? area.spawns : this.phase === 'core' ? CORE_SPAWNS : SPAWNS).filter(clear);
+      const { areas, spawns, coreSpawns } = this.map;
+      const area = this.phase === 'wave' ? areas[this.wave - 1] : null;
+      let pool = (area ? area.spawns : this.phase === 'core' ? coreSpawns : spawns).filter(clear);
       if (!pool.length) {
         // somewhere else that is allowed, but never from the far end of the map
         const from = area ? area.at : [near[0].pos.x, near[0].pos.z];
-        pool = SPAWNS.filter((s) => clear(s) && Math.hypot(s[0] - from[0], s[1] - from[1]) < 70);
+        pool = spawns.filter((s) => clear(s) && Math.hypot(s[0] - from[0], s[1] - from[1]) < 70);
       }
-      const spot = pool.length ? pick(pool) : SPAWNS.reduce((a, b) => (gap(b) > gap(a) ? b : a));
+      const spot = pool.length ? pick(pool) : spawns.reduce((a, b) => (gap(b) > gap(a) ? b : a));
       at = new THREE.Vector3(spot[0] + rand(-1.2, 1.2), 0, spot[1] + rand(-1.2, 1.2));
       // the scatter must not carry a machine back inside the safe distance
       if (gap([at.x, at.z]) <= 24) at.set(spot[0], 0, spot[1]);
     }
     const toughness = 1 + Math.max(0, this.wave - 1) * HP_PER_WAVE;
-    const e = new Enemy(this.scene, this.M, type, at, toughness * (type === 'elite' ? WAVES[this.wave - 1]?.eliteHp || 1 : 1));
+    const e = new Enemy(this.scene, this.M, type, at, toughness * (type === 'elite' ? this.map.waves[this.wave - 1]?.eliteHp || 1 : 1));
     this.world.collision.resolve(e.pos, e.radius);
     this.enemies.push(e);
     const c = e.center();
@@ -698,7 +718,7 @@ export class Game {
       this.hud.objective(`${lead} in ${Math.max(0, Math.ceil(this.timer))}…`);
       if (this.timer <= 0) this.startWave(this.wave + 1);
     } else if (this.phase === 'wave') {
-      const w = WAVES[this.wave - 1];
+      const w = this.map.waves[this.wave - 1];
       this.spawnT -= dt;
       if (this.queue.length && living < w.alive && this.spawnT <= 0) { this.spawnT = rand(0.6, 1.5); this.spawnEnemy(this.queue.shift()); }
       const left = this.queue.length + living;
@@ -712,7 +732,7 @@ export class Game {
         this.player.reserve = Math.max(this.player.reserve, 180);
         this.player.hp = this.player.maxHp;
         for (const t of this.teammates) { if (!t.alive) t.revive(this); t.hp = t.maxHp; if (t.kind === 'player') t.reserve = Math.max(t.reserve, 180); }
-        if (this.wave >= WAVE_COUNT) this.startCorePhase();
+        if (this.wave >= this.waveCount) this.startCorePhase();
         else this.startBreak();
       }
     } else if (this.phase === 'core') {

@@ -5,6 +5,7 @@
 import './lobby.css';
 import { CODE_LENGTH, cleanCode, showCode } from './net.js';
 import { PAD } from '../core/gamepad.js';
+import { MAPS, MAP_IDS } from '../world/maps.js';
 import { getDisplayName } from './profileName.js';
 import { getWallet, shortAddress } from '../profile/wallet.js';
 
@@ -16,7 +17,7 @@ const el = (tag, cls = '', text = '') => {
 };
 
 export class Lobby {
-  /** handlers: onHost(), onJoin(code), onProfile(), onCancel(), onLeave(), onKick(id), onLock(), onNewCode() */
+  /** handlers: map(), onMap(id), onHost(), onJoin(code), onProfile(), onCancel(), onLeave(), onKick(id), onLock(), onNewCode() */
   constructor(handlers) {
     this.h = handlers;
     const panel = (this.panel = el('div'));
@@ -26,6 +27,7 @@ export class Lobby {
         <h2>PLAY ONLINE</h2>
         <p>Up to four players, one squad. Host a game and share its code, or join a friend's.</p>
         <div class="me"><span>PLAYING AS</span><b></b><i class="wbadge"></i><button class="ghost" data-a="profile">CHANGE NAME</button></div>
+        <div class="maps" role="group" aria-label="Map to host"><span>MAP</span>${MAP_IDS.map((id) => `<button class="ghost" data-a="map" data-map="${id}">${MAPS[id].label}</button>`).join('')}</div>
         <button class="cta" data-a="host">HOST A GAME</button>
         <div class="or">OR JOIN WITH A CODE</div>
         <div class="row">
@@ -41,6 +43,7 @@ export class Lobby {
     panel.addEventListener('click', (e) => {
       const a = e.target.dataset?.a;
       if (a === 'host') this.h.onHost();
+      else if (a === 'map') { this.h.onMap(e.target.dataset.map); this.showMap(); }
       else if (a === 'join') this.join();
       else if (a === 'profile') this.h.onProfile();
       else if (a === 'close' || e.target === panel) this.close(true);
@@ -70,8 +73,14 @@ export class Lobby {
     this.panel.classList.add('open');
     this.say('');
     this.showProfile();
+    this.showMap();
     // not on touch screens: the keyboard would cover half the panel before it's wanted
     if (!document.body.classList.contains('touching')) setTimeout(() => this.input.focus(), 50);
+  }
+
+  showMap() {
+    const current = this.h.map();
+    for (const b of this.panel.querySelectorAll('[data-map]')) b.setAttribute('aria-pressed', String(b.dataset.map === current));
   }
 
   showProfile() {
@@ -141,7 +150,7 @@ export class Lobby {
       );
     }
     tools.append(button('LEAVE', () => this.h.onLeave(), 'leave'));
-    this.bar.replaceChildren(head, list);
+    this.bar.replaceChildren(head, el('div', 'map', room.map), list);
     if (room.waiting) this.bar.append(el('div', 'waiting', room.waiting));
     this.bar.append(tools);
   }

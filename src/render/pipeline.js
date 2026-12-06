@@ -78,6 +78,10 @@ function makeTiers(maxRatio) {
   step({ bloom: false });
   if (middle > floor) step({ ratio: floor });
   step({ post: false });
+  // wreckage and battle effects (`fx`: share of the full amount) thin out as Auto steps down
+  const share = [1, 0.85, 0.75, 0.65, 0.55, 0.45, 0.34];
+  auto.forEach((t, i) => { t.fx = share[Math.min(i, share.length - 1)]; });
+  high.fx = 1; low.fx = 0.34;
   return { auto, high: [high], low: [low] };
 }
 

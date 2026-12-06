@@ -26,7 +26,7 @@ function faceGeo() {
 }
 
 /** Rounded box whose width and depth taper from `bottom` (at -h/2) to `top` (at +h/2). */
-function plate(w, h, d, bottom = 1, top = 1, r = 0.04) {
+export function plate(w, h, d, bottom = 1, top = 1, r = 0.04) {
   const g = rbox(w, h, d, r);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -38,7 +38,7 @@ function plate(w, h, d, bottom = 1, top = 1, r = 0.04) {
   return g;
 }
 
-const dome = (r, arc) => new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI * arc);
+export const dome = (r, arc) => new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI * arc);
 
 function build(M, type) {
   const elite = type === 'elite', heavy = elite || type === 'sentinel', phase = type === 'phase';

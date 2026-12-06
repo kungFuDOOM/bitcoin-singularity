@@ -35,7 +35,7 @@ export function statsFor(address) {
   return out;
 }
 
-function record(address, mode, game) {
+function record(address, mode, game) { // `game`: { kills, waves, wave }, in city terms
   const all = read(KEY, {});
   const mine = statsFor(address);
   const s = mine[mode];
@@ -75,13 +75,19 @@ export function createStats(game) {
       const { mode, address, backend, startedAt, session } = active;
       active = null;
       const tally = game.player.tally;
+      // records and the server count in the city's terms: its core fight is the wave after WAVE_COUNT
+      const numbered = game.waveCount ?? WAVE_COUNT;
       const result = { kills: count(tally?.kills), waves: count(tally?.waves), wave: count(game.wave) };
-      record(address, mode, result);
+      record(address, mode, { ...result, wave: result.wave > numbered ? WAVE_COUNT + 1 : result.wave });
       if (!loadBackend || !backend) return;
       const duration = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
       // the core isn't a numbered wave: only a victory by someone who cleared all of them reports it
-      const core = game.phase === 'victory' && result.waves >= WAVE_COUNT;
-      outbox.save([...outbox.all(), { address, mode, kills: result.kills, waves: result.waves, core, session, duration }]);
+      const beaten = game.phase === 'victory' && result.waves >= numbered;
+      // a shorter map's core fight counts as one more wave cleared (9 + core = 10); only the
+      // full ten waves and the core are reported as the core, which is what the server expects
+      const core = beaten && numbered === WAVE_COUNT;
+      const waves = result.waves + (beaten && !core ? 1 : 0);
+      outbox.save([...outbox.all(), { address, mode, kills: result.kills, waves, core, session, duration }]);
       // a closing page can't be trusted to finish a request: it goes next time
       if (!unloading) syncStats();
     },

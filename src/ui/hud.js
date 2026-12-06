@@ -1,9 +1,7 @@
 import * as THREE from 'three';
-import { BUILDINGS } from '../world/world.js';
 import { clamp, retain } from '../core/utils.js';
 import { OVERCHARGE } from '../entities/quantum.js';
-import { BOUNDS, CANAL, CANAL_WATER } from '../world/layout.js';
-import { WAVE_COUNT } from '../game/waves.js';
+import { BOUNDS } from '../world/layout.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -164,7 +162,7 @@ export class HUD {
     this.set('kills', String(game.kills));
     if (game.score !== this.scoreShown) this.scoreText = (this.scoreShown = game.score).toLocaleString('en-US'); // costly to format
     this.set('score', this.scoreText);
-    this.set('wave', game.wave > WAVE_COUNT ? 'FINAL ASSAULT' : game.wave === 0 ? 'STAND BY' : `WAVE ${game.wave} / ${WAVE_COUNT}`);
+    this.set('wave', game.wave > game.waveCount ? 'FINAL ASSAULT' : game.wave === 0 ? 'STAND BY' : `WAVE ${game.wave} / ${game.waveCount}`);
 
     const core = game.core;
     this.set('corebar', game.phase === 'core' ? 'block' : 'none', 'display');
@@ -309,9 +307,10 @@ export class HUD {
     g.fillStyle = 'rgba(14,12,11,.72)'; g.fillRect(0, 0, S, S);
     g.translate(S / 2, S / 2); g.rotate(p.yaw); g.scale(scale, scale); g.translate(-p.pos.x, -p.pos.z);
     g.fillStyle = 'rgba(160,140,120,.42)';
-    for (const [x, z, w, d] of BUILDINGS) g.fillRect(x - w / 2, z - d / 2, w, d);
+    const { blocks, water } = game.world.minimap;
+    for (const [x, z, w, d] of blocks) g.fillRect(x - w / 2, z - d / 2, w, d);
     g.fillStyle = 'rgba(50,120,150,.5)';
-    for (const [a, c] of CANAL_WATER) g.fillRect(a, CANAL.minZ, c - a, CANAL.maxZ - CANAL.minZ);
+    for (const [x, z, w, d] of water) g.fillRect(x - w / 2, z - d / 2, w, d);
     g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; g.strokeRect(BOUNDS.minX, BOUNDS.minZ, BOUNDS.maxX - BOUNDS.minX, BOUNDS.maxZ - BOUNDS.minZ);
     const dot = (x, z, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, z, r, 0, Math.PI * 2); g.fill(); };
     const { x: cx, z: cz } = game.core.pos;

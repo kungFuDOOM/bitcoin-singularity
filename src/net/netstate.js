@@ -7,6 +7,7 @@ import { TYPES } from '../entities/enemy.js';
 import { SQUAD } from '../entities/teammate.js';
 import { cleanName } from './profileName.js';
 import { WAVE_COUNT } from '../game/waves.js';
+import { isMap } from '../world/mapIds.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -57,7 +58,7 @@ const humanFlags = (p) => (p.crouching ? 1 : 0) | (p.slideT > 0 ? 2 : 0) | (p.wa
 export function packWorld(g, hostName, state, objective, pickupId) {
   const p = g.player;
   return {
-    t: 's', st: state, m: g.match, tm: r3(g.time), w: g.wave, ph: g.phase, tr: r1(g.timer || 0), q: g.queue.length,
+    t: 's', st: state, mp: g.map.id, m: g.match, tm: r3(g.time), w: g.wave, ph: g.phase, tr: r1(g.timer || 0), q: g.queue.length,
     k: g.kills, sc: g.score, hd: g.headshots, dc: r2(g.decrypt), co: [Math.round(g.core.hp), g.core.shielded ? 1 : 0], re: g.reached ? 1 : 0, ob: objective,
     H: [hostName, ...v3(p.pos), r3(p.aimYaw), Math.ceil(p.hp), humanFlags(p), r1(p.downT)],
     T: g.teammates.map((t) => [
@@ -94,7 +95,7 @@ export function cleanSnapshot(s) {
   if (!Array.isArray(s.H) || !Array.isArray(s.T) || s.T.length !== SQUAD.length || !s.T.every(Array.isArray) || !Array.isArray(s.me)) return null;
   const h = s.H, me = s.me, co = list(s.co, 2);
   return {
-    st: s.st, m: int(s.m, 0, 1e9), tm: num(s.tm, 0, 1e7), w: int(s.w, 0, WAVE_COUNT + 1), ph: s.ph, tr: num(s.tr, 0, 1e5), q: int(s.q, 0, 100),
+    st: s.st, mp: isMap(s.mp) ? s.mp : null, m: int(s.m, 0, 1e9), tm: num(s.tm, 0, 1e7), w: int(s.w, 0, WAVE_COUNT + 1), ph: s.ph, tr: num(s.tr, 0, 1e5), q: int(s.q, 0, 100),
     k: int(s.k, 0, 1e7), sc: int(s.sc, 0, 1e9), hd: int(s.hd, 0, 1e7), dc: num(s.dc, 0, 100), co: [num(co[0], 0, 1e6), co[1] ? 1 : 0], re: !!s.re, ob: str(s.ob, 120),
     H: { name: cleanName(h[0], 'HOST'), x: pos(h[1]), y: pos(h[2]), z: pos(h[3]), yaw: num(h[4], -1e4, 1e4), hp: num(h[5], 0, 100), flags: int(h[6], 0, 7), downT: num(h[7], 0, 60) },
     T: s.T.map((r, i) => {

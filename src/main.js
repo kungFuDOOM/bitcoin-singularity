@@ -5,8 +5,10 @@ import { warmUp } from './render/warmup.js';
 import { makeMaterials, filterTexture, setAnisotropy } from './render/textures.js';
 import { FX } from './render/fx.js';
 import { Viewmodel } from './render/viewmodel.js';
-import { World, FIRES, RANGES } from './world/world.js';
-import { WAVE_COUNT } from './game/waves.js';
+import { RANGES } from './world/world.js';
+import { MAPS, MAP_IDS, isMap, savedMap, saveMap } from './world/maps.js';
+import { Gibs } from './entities/gibs.js';
+import { setLimbLoss } from './entities/coinModel.js';
 import { createSky } from './world/sky.js';
 import { ActorShadows } from './world/atmosFx.js';
 import { makeCharacterMaterials } from './entities/materials.js';
@@ -58,7 +60,9 @@ async function boot() {
   envScene.add(createSky());
   const envMap = pmrem.fromScene(envScene, 0.02, 0.1, 500).texture;
   scene.environment = envMap;
-  scene.environmentIntensity = 0.65;
+  /** The map being played: ?map= for tests, otherwise the one last picked. */
+  let map = MAPS[isMap(params.get('map')) ? params.get('map') : savedMap()];
+  scene.environmentIntensity = map.envIntensity;
 
   // metals get extra soft boxes so chrome stays readable against the dusk
   for (const [color, x, y, z, w, h] of [[0x9fb6e8, 60, 45, 60, 55, 30], [0xffb070, -80, 25, 30, 25, 50], [0xdfe6ff, 0, 90, 20, 60, 25], [0xff3a22, -10, 30, -90, 30, 30]]) {
@@ -69,13 +73,21 @@ async function boot() {
   }
   const metalEnv = pmrem.fromScene(envScene, 0.02, 0.1, 500).texture;
 
-  const world = new World(scene, mats);
-  const fx = new FX(scene, FIRES);
+  const fx = new FX(scene, map.fires);
   const M = makeCharacterMaterials(assets, mats, metalEnv);
   M.glowTex = fx.glowTex;
+  let world = new map.World(scene, mats, M);
+  fx.setMap(map.fires, map.haze);
+  fx.gibs = new Gibs(scene, M, fx);
+  fx.gibs.collision = world.collision;
+  /** What outlives a map: everything else a world uploaded is freed when it is swapped out. */
+  const keep = {
+    materials: new Set([...Object.values(mats), ...Object.values(M)].filter((v) => v?.isMaterial)),
+    textures: [fx.glowTex, envMap, metalEnv, ...Object.values(mats.textures).flatMap((s) => [s.map, s.bumpMap])],
+  };
   const viewmodel = new Viewmodel(M, envMap);
   pipeline.setup(scene, camera, viewmodel.scene, viewmodel.camera);
-  pipeline.onTier = (tier) => {
+  const applyTier = (tier) => {
     world.setShadowSize(tier.shadow);
     world.setFireLights(tier.fires);
     world.motes.pixelRatio = tier.ratio;
@@ -86,7 +98,10 @@ async function boot() {
     world.ranges = lean ? RANGES.lean : RANGES.full;
     coreDetail = !lean;
     game?.core.beacon.setDetail(coreDetail);
+    fx.gibs.scale = tier.fx;
+    world.setFxLevel(tier.fx);
   };
+  pipeline.onTier = applyTier;
   let game, input; // assigned below; the touch layer can call back before then
   let coreDetail = true;
   pipeline.setQuality(settings.graphics);
@@ -123,7 +138,7 @@ async function boot() {
     onActive: () => { if (game) { refreshScheme(); if (input.locked) document.exitPointerLock(); } },
   });
   input = new Input(canvas, { touch, pad });
-  game = new Game({ scene, camera, world, fx, audio, music, hud, viewmodel, materials: M });
+  game = new Game({ scene, camera, world, map, fx, audio, music, hud, viewmodel, materials: M });
   game.core.beacon.setDetail(coreDetail);
   game.invalidateShadows = () => pipeline.invalidateShadows();
   game.rumble = (strong, weak, ms) => { if (input.lastDevice === 'pad') pad.rumble(strong, weak, ms); };
@@ -180,7 +195,7 @@ async function boot() {
     $('end-kills').textContent = game.kills;
     $('end-heads').textContent = game.headshots;
     $('end-score').textContent = game.score.toLocaleString('en-US');
-    $('end-wave').textContent = game.wave > WAVE_COUNT ? 'CORE' : `${game.wave} / ${WAVE_COUNT}`;
+    $('end-wave').textContent = game.wave > game.waveCount ? 'CORE' : `${game.wave} / ${game.waveCount}`;
   };
 
   const slider = $('sens');
@@ -203,6 +218,45 @@ async function boot() {
   });
   showGraphics();
 
+  let drawn = false; // whether the scene behind the title art has been drawn
+  const mapButtons = [...$('map-pick').querySelectorAll('button')];
+  const showMap = () => { for (const b of mapButtons) b.setAttribute('aria-pressed', String(b.dataset.map === map.id)); };
+  /** Throws the current world away and builds another. A match in progress is abandoned. */
+  const switchMap = (id) => {
+    if (!isMap(id) || id === map.id) return;
+    game.clearMachines();
+    world.dispose(keep);
+    map = MAPS[id];
+    scene.environmentIntensity = map.envIntensity;
+    world = new map.World(scene, mats, M);
+    fx.setMap(map.fires, map.haze);
+    fx.gibs.collision = world.collision;
+    game.setMap(world, map);
+    applyTier(pipeline.tier);
+    pipeline.invalidateShadows();
+    drawn = false;
+    showMap();
+    warmUp({ pipeline, game, fx, actorShadows });
+  };
+  /** A map chosen on this screen (title picker or host lobby), and remembered. */
+  const pickMap = (id) => {
+    if (online?.isGuest) { notice('THE HOST PICKS THE MAP'); return; }
+    if (game.state !== 'title' || !isMap(id)) return;
+    saveMap(id);
+    switchMap(id);
+  };
+  const picker = $('map-pick');
+  picker.addEventListener('click', (e) => {
+    e.stopPropagation(); // a click elsewhere on the title screen deploys
+    const button = e.target.closest('button');
+    if (!button) return;
+    button.blur();
+    audio.unlock();
+    pickMap(button.dataset.map);
+  });
+  picker.addEventListener('keydown', (e) => { if (e.code === 'Enter' || e.code === 'Space') e.stopPropagation(); });
+  showMap();
+
   $('title').addEventListener('click', () => deploy());
   // using the legal links must not deploy, and the game-wide menu and selection blocks don't apply to them
   const legal = $('title').querySelector('.legal');
@@ -212,9 +266,11 @@ async function boot() {
   $('pause').addEventListener('click', () => play());
   $('restart').addEventListener('click', () => deploy());
   const toTitle = () => { game.reset(); music.setIntensity(0); setState('title'); };
+  $('end-menu').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); toTitle(); });
   $('quit').addEventListener('click', (e) => { e.stopPropagation(); if (online?.isGuest) online.leave('You left the online game.'); else toTitle(); });
   const loadOnline = () => (onlineLoading ||= import('./net/session.js').then((m) => (online = m.createSession({
     game, input, pad, touch, audio, music, hud, stats, setState, play, toTitle, openProfile, tick: (dt) => tick(dt),
+    switchMap, pickMap,
     refreshPrompts: () => applyScheme(scheme, hud),
   }))).catch((err) => { onlineLoading = null; notice('COULD NOT LOAD ONLINE PLAY'); throw err; }));
   const openOnline = () => { audio.unlock(); loadOnline().then((s) => s.open()).catch(console.error); };
@@ -280,7 +336,10 @@ async function boot() {
     else if (online?.panelOpen) online.padMenu(pad.pressed);
     else if (state === 'title' && hit(PAD.X)) openProfile();
     else if (state === 'title' && hit(PAD.Y)) openOnline();
-    else if (state === 'title') { if (hit(PAD.A) || hit(PAD.MENU)) deploy(false); }
+    else if (state === 'title') {
+      if (hit(PAD.A) || hit(PAD.MENU)) deploy(false);
+      else if (hit(PAD.LEFT) || hit(PAD.RIGHT)) pickMap(MAP_IDS[(MAP_IDS.indexOf(map.id) + (hit(PAD.RIGHT) ? 1 : MAP_IDS.length - 1)) % MAP_IDS.length]);
+    }
     else if (state === 'playing') { if (hit(PAD.MENU)) pause(); }
     else if (state === 'paused') {
       if (hit(PAD.A) || hit(PAD.MENU)) play(false);
@@ -314,6 +373,9 @@ async function boot() {
         camera.lookAt(0, 4, 0);
         for (const t of game.teammates) t.model.root.position.copy(t.pos);
       }
+      world.ambient(dt, camera, fx, audio, game, state !== 'title');
+      // on the beach a downed AI squadmate has lost a limb until they are back up
+      game.teammates.forEach((t, i) => setLimbLoss(t.model, M, i, !!map.wounded && !t.alive && !t.human));
       world.update(time, camera);
       world.quantum.setRecovered(game.decrypt);
       game.core.update(dt, time, fx, camera.position);
@@ -327,10 +389,9 @@ async function boot() {
     input.endFrame();
   };
 
-  const debug = setupDebug(game, { deploy, params, input, tick, music, pipeline, online: () => online });
+  const debug = setupDebug(game, { deploy, params, input, tick, music, pipeline, switchMap, online: () => online });
 
   const clock = new THREE.Timer();
-  let drawn = false;
   const frame = (stamp) => {
     clock.update(stamp);
     const raw = clock.getDelta();

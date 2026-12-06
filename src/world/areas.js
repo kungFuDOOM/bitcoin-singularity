@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { CITY_SPAWNS, SPAWNS } from './world.js';
 
+/** Further up a map the machines should mostly come from ahead, and from far enough off to be allowed in. */
+export function spawnsAhead(at, spawns, count) {
+  const dist = ([x, z]) => Math.hypot(x - at[0], z - at[1]);
+  const rank = (s) => dist(s) + (s[1] > at[1] + 10 ? 25 : 0);
+  return spawns.filter((s) => dist(s) > 20).sort((p, q) => rank(p) - rank(q)).slice(0, count);
+}
+
 /**
  * One fighting area per wave, in order along the push north to the core. `at` is the
  * marked spot, `spawns` how many of the nearest spawn points feed the wave, `ammo` the
@@ -21,9 +28,7 @@ export const AREAS = [
   const dist = ([x, z]) => Math.hypot(x - a.at[0], z - a.at[1]);
   // the old city keeps its own spawn points
   if (a.at[1] > -50) return { ...a, spawns: [...CITY_SPAWNS].sort((p, q) => dist(p) - dist(q)).slice(0, a.spawns) };
-  // further north the machines should mostly come from ahead, and from far enough off to be allowed in
-  const rank = (s) => dist(s) + (s[1] > a.at[1] + 10 ? 25 : 0);
-  return { ...a, spawns: SPAWNS.filter((s) => dist(s) > 20).sort((p, q) => rank(p) - rank(q)).slice(0, a.spawns) };
+  return { ...a, spawns: spawnsAhead(a.at, SPAWNS, a.spawns) };
 });
 
 /** Where the machines pour in during the core fight: the arena and the ground before the gate. */
