@@ -23,10 +23,10 @@
   <meta name="twitter:title" content="BITCOIN vs THE SINGULARITY" />
   <meta name="twitter:description" content="Bitcoin soldiers fight the Singularity's AI machines before the quantum computer cracks Bitcoin. Play in your browser." />
   <meta name="twitter:image" content="https://kungfudoom.github.io/bitcoin-singularity/og-image.jpg" />
-  <script type="module" crossorigin src="./assets/index-DPxjcUWh.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/wallet-BQPmA012.js">
-  <link rel="modulepreload" crossorigin href="./assets/stats-BEODWfLz.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-TXsYfF6m.css">
+  <script type="module" crossorigin src="./assets/index-Y6H7thOv.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/wallet-DjNp64Mj.js">
+  <link rel="modulepreload" crossorigin href="./assets/stats-DEyF-jG9.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-Ck--QhQo.css">
 </head>
 <body>
   <canvas id="game"></canvas>
@@ -34,6 +34,8 @@
 
   <div id="hud" class="hidden">
     <div id="vignette"></div>
+    <div id="hitflash"></div>
+    <div id="danger" role="alert"></div>
     <div id="tags"></div>
     <div id="numbers"></div>
     <div id="indicators"></div>
@@ -71,6 +73,10 @@
       <p class="tag-sub">It's trying to crack Bitcoin. Stop it.</p>
     </div>
     <div class="bottom">
+      <div class="map-pick" id="map-pick" role="group" aria-label="Map">
+        <button type="button" data-map="city" aria-pressed="true"><b>CITY</b> <small>THE SINGULARITY</small></button>
+        <button type="button" data-map="beach" aria-pressed="false"><b>HASH BEACH</b> <small>OPERATION GENESIS BLOCK</small> <small class="brutal">BRUTAL — bring a squad</small></button>
+      </div>
       <div class="cta-row">
         <button class="cta" id="deploy">CLICK TO DEPLOY</button>
         <button class="ghost" id="online">PLAY ONLINE (CO-OP) <kbd>O</kbd></button>
@@ -111,6 +117,7 @@
       <div><label>DECRYPTION</label><span id="end-decrypt"></span></div>
     </div>
     <button id="restart" class="cta">RESTART MISSION</button>
+    <button id="end-menu" class="ghost">MAIN MENU · CHANGE MAP</button>
   </div>
 
   <div id="notice"></div>
