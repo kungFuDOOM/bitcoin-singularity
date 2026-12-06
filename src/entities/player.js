@@ -161,7 +161,7 @@ export class Player extends Actor {
     this.shake = Math.max(0, this.shake - dt * 2.5);
 
     this.sinceHit += dt;
-    const regen = game.map?.hard?.regen;
+    const regen = game.ease?.regen ?? game.map?.hard?.regen;
     if (this.sinceHit > (regen?.delay ?? 4.5) && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + (regen?.rate ?? 24) * dt);
 
     if (this.overT > 0) {

@@ -37,17 +37,18 @@ function pose(coin, kind, x, z, yaw, i) {
     root.position.set(x, -0.38, z);
     root.rotation.set(-0.16, yaw, ((i % 3) - 1) * 0.09);
     // legs splayed wide, so the stump of a missing one stands out against the sand
-    legs[0].rotation.set(-1.3, 0, -0.7); legs[1].rotation.set(-1.36, 0, 0.74);
+    legs[0].rotation.set(-1.15, 0, -0.95); legs[1].rotation.set(-1.2, 0, 0.98);
     body.rotation.z = ((i % 5) - 2) * 0.04;
   } else if (kind === 'lie') {
     // flat on their back, a little propped on the pack
     root.position.set(x, 0.32, z);
     root.rotation.set(-Math.PI / 2 + 0.22, yaw, ((i % 3) - 1) * 0.1);
-    legs[0].rotation.set(-0.18, 0, 0.3); legs[1].rotation.set(-0.3, 0, -0.34);
+    legs[0].rotation.set(0.22, 0, -0.62); legs[1].rotation.set(0.22, 0, 0.62);
   } else if (kind === 'dragged') {
-    root.position.set(x, 0.18, z);
-    root.rotation.set(-0.98, yaw, 0.08);
-    legs[0].rotation.set(-0.45, 0, 0.26); legs[1].rotation.set(-0.3, 0, -0.3);
+    // on the back, head towards the one hauling, feet trailing
+    root.position.set(x, 0.3, z);
+    root.rotation.set(-Math.PI / 2 + 0.14, yaw, 0.04);
+    legs[0].rotation.set(0.2, 0, -0.5); legs[1].rotation.set(0.2, 0, 0.5);
   } else { // 'haul': leaning back into it, legs braced
     root.position.set(x, -0.04, z);
     root.rotation.set(0.42, yaw, -0.06);
@@ -57,11 +58,19 @@ function pose(coin, kind, x, z, yaw, i) {
   root.updateMatrixWorld(true);
 }
 
+/** The ground a posed coin covers: a circle round the middle of its footprint, from the rim, the helmet, the hands and the feet. */
+function footprint(coin, kind, group) {
+  const pts = [[0, 0.98, 0], [0.55, 0.98, 0], [-0.55, 0.98, 0], [0, 1.5, 0], [0, 0.45, 0], [0, 1.65, 0], [0.8, 0.45, 0.1], [-0.8, 0.45, 0.1]].map((p) => coin.body.localToWorld(new THREE.Vector3(...p)));
+  for (const leg of coin.legs) pts.push(leg.localToWorld(new THREE.Vector3(0, -0.5, 0.1)));
+  const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x)), z0 = Math.min(...pts.map((p) => p.z)), z1 = Math.max(...pts.map((p) => p.z));
+  return { kind, group, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.max(x1 - x0, z1 - z0) / 2 };
+}
+
 /** Returns one group per stretch that has any, and the stumps that still spit the odd spark. */
 export function buildWounded(M, stretches, stretchAt) {
   const matte = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.68, metalness: 0.15, emissive: 0x0d0a06 });
   const own = new Set([M.gold, M.faceFront, M.faceBack, M.bandage]);
-  const buckets = new Map(), stumps = [], groups = [];
+  const buckets = new Map(), stumps = [], groups = [], items = [];
   const bucket = (z) => {
     const stretch = stretchAt(z);
     if (!buckets.has(stretch)) buckets.set(stretch, new Map());
@@ -81,12 +90,14 @@ export function buildWounded(M, stretches, stretchAt) {
     const coin = createCoin(M, { accent, missing, rifle: !missing }); // the injured have put theirs down
     pose(coin, kind === 'drag' ? 'dragged' : kind, x, z, yaw, i);
     add(mine, coin);
+    items.push(footprint(coin, 'coin', i));
     const forward = [Math.sin(yaw), Math.cos(yaw)], right = [Math.cos(yaw), -Math.sin(yaw)];
     if (kind === 'drag') {
       // the hauler behind their head, facing them and walking backwards
       const helper = createCoin(M, { accent: SQUAD_COLOURS[(i + 1) % SQUAD_COLOURS.length], rifle: false });
-      pose(helper, 'haul', x - forward[0] * 1.12, z - forward[1] * 1.12, yaw, i);
+      pose(helper, 'haul', x - forward[0] * 3.1, z - forward[1] * 3.1, yaw + Math.PI, i); // beyond the casualty's head, facing them
       add(mine, helper);
+      items.push(footprint(helper, 'helper', i));
     }
     if (!missing) return;
     const side = missing.endsWith('L') ? 1 : -1, arm = missing.startsWith('arm');
@@ -95,7 +106,9 @@ export function buildWounded(M, stretches, stretchAt) {
     const b = new Builder();
     const along = kind === 'sit' ? 0.85 : kind === 'drag' ? 1.25 : arm ? -0.15 : 0.75;
     const out = side * (arm ? 1.12 : 0.72);
-    addLostLimb(b, M, missing, x + right[0] * out + forward[0] * along, z + right[1] * out + forward[1] * along, yaw + side * (0.5 + (i % 3) * 0.4), 0.1);
+    const lx = x + right[0] * out + forward[0] * along, lz = z + right[1] * out + forward[1] * along;
+    items.push({ kind: 'limb', group: i, x: lx, z: lz, r: 0.4 });
+    addLostLimb(b, M, missing, lx, lz, yaw + side * (0.5 + (i % 3) * 0.4), 0.1);
     for (const [material, list] of b.parts) for (const g of list) file(mine, g, material);
     b.parts.clear();
   });
@@ -118,5 +131,5 @@ export function buildWounded(M, stretches, stretchAt) {
     stretch.group.parent.add(group);
     groups.push({ group, minZ, maxZ });
   }
-  return { groups, stumps, list: WOUNDED.map((w) => w.slice(0, 5)) };
+  return { groups, stumps, items, list: WOUNDED.map((w) => w.slice(0, 5)) };
 }

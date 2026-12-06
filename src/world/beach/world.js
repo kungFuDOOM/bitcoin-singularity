@@ -719,6 +719,22 @@ export class BeachWorld extends World {
   }
 
   /** The ramps, the battle going on round the squad (for show), and this frame's machines and bolts. */
+  /** Slides a coin that has just gone down off the dressings and other casualties, so no two lie inside each other. */
+  settleDowned(pos, others) {
+    const gap = 1.3 * 1.6, here = [...this.wounded.items.map((a) => [a.x, a.z, a.r]), ...others.map((p) => [p.x, p.z, 0.8])];
+    for (let it = 0; it < 6; it++) {
+      let moved = false;
+      for (const [x, z, r] of here) {
+        const dx = pos.x - x, dz = pos.z - z, d = Math.hypot(dx, dz), need = Math.max(gap, r + 0.9);
+        if (d >= need) continue;
+        if (d > 1e-3) { pos.x += (dx / d) * (need - d); pos.z += (dz / d) * (need - d); } else pos.x += need;
+        moved = true;
+      }
+      this.collision.resolve(pos, 0.5);
+      if (!moved) break;
+    }
+  }
+
   ambient(dt, camera, fx, audio, game, live) {
     this.updateRamps(dt, game, fx, audio);
     if (live) this.battle.update(dt, camera, fx, audio, game);

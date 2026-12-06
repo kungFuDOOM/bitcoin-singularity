@@ -27,15 +27,16 @@ const derived = new Map();
  * A type's figures on a map that toughens its machines (`hard`, see world/beach/data.js),
  * and for a veteran (`armored`). Without either it is the type as listed above.
  */
-export function figures(type, hard = null, armored = false) {
+export function figures(type, hard = null, armored = false, eased = false) {
   const T = TYPES[type];
   if (!hard) return T;
-  const key = `${type}${armored ? '+' : ''}`;
+  const key = `${type}${armored ? '+' : ''}${eased ? '~' : ''}`;
   let out = derived.get(key);
   if (!out) {
+    const e = eased ? hard.ease : { hp: 1, damage: 1, speed: 1, spread: 1 };
     const m = hard.machine, a = armored ? hard.armored : { hp: 1, damage: 1, scale: 1, score: 1 };
     derived.set(key, (out = {
-      ...T, hp: T.hp * m.hp * a.hp, damage: T.damage * m.damage * a.damage, speed: T.speed * m.speed, spread: T.spread * m.spread,
+      ...T, hp: T.hp * m.hp * a.hp * e.hp, damage: T.damage * m.damage * a.damage * e.damage, speed: T.speed * m.speed * e.speed, spread: T.spread * m.spread * e.spread,
       rest: T.rest.map((v) => v * m.rest), boltSpeed: T.boltSpeed * m.boltSpeed, lead: m.lead, scale: T.scale * a.scale, score: Math.round(T.score * a.score),
     }));
   }
@@ -49,8 +50,8 @@ const _muzzle = new THREE.Vector3(), _aim = new THREE.Vector3();
 const _options = [];
 
 export class Enemy extends Actor {
-  constructor(scene, M, type, pos, hpScale = 1, { hard = null, armored = false, field = false } = {}) {
-    const T = figures(type, hard, armored);
+  constructor(scene, M, type, pos, hpScale = 1, { hard = null, armored = false, field = false, eased = false } = {}) {
+    const T = figures(type, hard, armored, eased);
     super(type, 'machine', T.hp * hpScale, T.radius);
     this.T = T;
     this.armored = armored;

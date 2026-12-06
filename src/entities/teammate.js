@@ -67,6 +67,8 @@ export class Teammate extends Actor {
     this.sinceHit = 0;
     if (!this.alive) {
       this.hp = 0; this.downT = 18; this.target = null;
+      // on the beach they go down clear of the wounded already lying there, and of each other
+      game.world.settleDowned?.(this.pos, game.teammates.filter((t) => t !== this && !t.alive).map((t) => t.pos));
       game.hud.toast(this.name, pick(['I\'m down!', 'Rekt! Cover me!', 'Taking a dip...']), true);
     }
   }
