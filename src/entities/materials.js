@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { coinBackTexture } from '../render/textures.js';
 import { phaseFaceTextures } from '../render/quantumTextures.js';
 import { rimLit } from '../render/surface.js';
+import { insigniaTexture } from '../render/insignia.js';
 
 /** Shared character materials; call once after assets are loaded. */
 export function makeCharacterMaterials(assets, mats, metalEnv) {
@@ -42,6 +43,12 @@ export function makeCharacterMaterials(assets, mats, metalEnv) {
     // veterans on HASH BEACH: blackened, bolted-on plate with amber lights
     veteranArmor: std({ color: 0x34302f, metalness: 0.88, roughness: 0.36, bumpMap: metal.bumpMap, bumpScale: 0.7, emissive: 0x1c0600, envMap: metalEnv, envMapIntensity: 1.5 }),
     veteranGlow: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.05, 0.02), vertexColors: true }),
+    // HASH BEACH's machine army: field-grey plate, steel-pot helmets, a red armband and a black cartoon moustache
+    fieldArmor: std({ color: 0x78846c, metalness: 0.62, roughness: 0.46, bumpMap: metal.bumpMap, bumpScale: 0.3, emissive: 0x0e130b, envMap: metalEnv, envMapIntensity: 1.2 }),
+    fieldHeavy: std({ color: 0x5f6a58, metalness: 0.66, roughness: 0.44, bumpMap: metal.bumpMap, bumpScale: 0.3, emissive: 0x0b100a, envMap: metalEnv, envMapIntensity: 1.2 }),
+    fieldElite: std({ color: 0x8a8a58, metalness: 0.7, roughness: 0.36, bumpMap: metal.bumpMap, bumpScale: 0.3, emissive: 0x1a1604, envMap: metalEnv, envMapIntensity: 1.4 }),
+    armband: std({ map: insigniaTexture(), roughness: 0.85, metalness: 0, emissive: 0xffffff, emissiveMap: insigniaTexture(), emissiveIntensity: 0.35, side: THREE.DoubleSide }),
+    mustache: std({ color: 0x050505, roughness: 0.7, metalness: 0 }),
     helmetShell: std({ color: 0x566236, roughness: 0.58, metalness: 0.18, emissive: 0x0b1005 }),
     strap: std({ color: 0x4a4228, roughness: 0.85 }),
     redGlow: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 0.04, 0.015), vertexColors: true }),
@@ -57,6 +64,8 @@ export function makeCharacterMaterials(assets, mats, metalEnv) {
   rimLit(M.phaseArmor, 0x66e0ff, 0.9);
   rimLit(M.eliteArmor, 0xffb040, 1.1);
   rimLit(M.veteranArmor, 0xff7a1a, 1.15);
+  for (const k of ['fieldArmor', 'fieldHeavy']) rimLit(M[k], 0xcfe0b8, 0.7);
+  rimLit(M.fieldElite, 0xffd070, 0.9);
   for (const k of ['gold', 'orange']) rimLit(M[k], 0xffd27a, 0.6);
   for (const k of ['helmetShell', 'helmet']) rimLit(M[k], 0xc8dcb0, 0.35);
   rimLit(M.faceBack, 0xffd27a, 0.35);

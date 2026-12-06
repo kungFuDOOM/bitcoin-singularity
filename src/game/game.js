@@ -307,7 +307,7 @@ export class Game {
       if (gap([at.x, at.z]) <= 24) at.set(spot[0], 0, spot[1]);
     }
     const toughness = 1 + Math.max(0, this.wave - 1) * HP_PER_WAVE;
-    const e = new Enemy(this.scene, this.M, type, at, toughness * (type === 'elite' ? this.map.waves[this.wave - 1]?.eliteHp || 1 : 1), { hard: this.map.hard, armored });
+    const e = new Enemy(this.scene, this.M, type, at, toughness * (type === 'elite' ? this.map.waves[this.wave - 1]?.eliteHp || 1 : 1), { hard: this.map.hard, armored, field: this.map.id === 'beach' });
     this.world.robots?.add(e.model);
     this.world.collision.resolve(e.pos, e.radius);
     this.enemies.push(e);

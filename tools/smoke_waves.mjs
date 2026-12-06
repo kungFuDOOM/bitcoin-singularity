@@ -244,6 +244,22 @@ if (MAP === 'beach') {
   await still(0, 25, 0.04, -0.03);
   await draw('barrage');
 
+  // the army's dress, up close: a helmeted machine with its armband, the Warden's moustache, the banners
+  const shown = (on) => page.evaluate(`window.__game.raw.viewmodel.scene.visible = ${on}`);
+  const face = (yaws) => page.evaluate(`(() => { const g = window.__game; g.raw.enemies.forEach((e, i) => { e.yaw = ${JSON.stringify(yaws)}[i] ?? 0; e.spawnT = 0; e.sync(0); }); })()`);
+  await shown(false);
+  await battle(0, 25, 0, 0.1, [['grunt', 0.5, 22.4], ['grunt+', -1.1, 21.2]]);
+  await face([0.8, -0.7]);
+  await still(0, 25, 0, 0.1);
+  await draw('helmeted-machine');
+  await battle(0, 25, 0, 0.62, [['elite', 0, 21.8]]);
+  await face([0]);
+  await still(0, 25, 0, 0.62);
+  await draw('mustache-boss');
+  await pose(0, -236, 0, 0.5, false);
+  await draw('bunker-banners');
+  await shown(true);
+
   await battle(1, 24, 0, -0.12);
   await page.evaluate("(() => { const g = window.__game; g.explodeMachine('sentinel+', 7.5); g.tick(1 / 60, 42); g.explodeMachine('grunt', 6); g.explodeMachine('phase', 10); g.tick(1 / 60, 16); })()");
   await still(1, 24, 0, -0.12);

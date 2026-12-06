@@ -4,16 +4,18 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cyl, sphere, torus } from '../render/builder.js';
-import { plate, dome } from './robotModel.js';
+import { plate, dome, helmetGeo } from './robotModel.js';
 import { rand, TAU } from '../core/utils.js';
 
 const GRAVITY = 13, FADE = 1.1;
 // pool sizes at full quality
-const POOL = { head: 14, arm: 28, thigh: 28, shin: 28, torso: 14, chip: 96, rod: 40, hulk: 0, clod: 0 };
+const POOL = { head: 14, arm: 28, thigh: 28, shin: 28, torso: 14, chip: 96, rod: 40, hulk: 0, clod: 0, helm: 0 };
 // and on a violent map (HASH BEACH): more of everything, hulks left burning, and clods of sand from the shells
-const VIOLENT = { head: 20, arm: 44, thigh: 40, shin: 40, torso: 24, chip: 230, rod: 90, hulk: 14, clod: 110 };
+const VIOLENT = { head: 20, arm: 44, thigh: 40, shin: 40, torso: 24, chip: 230, rod: 90, hulk: 14, clod: 110, helm: 22 };
 const ARMOUR = 0xffffff, FRAME = 0x6a7078, CHROME = 0xdde4ee;
 const TINT = { grunt: 0xaab3c2, sentinel: 0x8a626a, elite: 0xd89a30, phase: 0x8a78d0, veteran: 0x55504e };
+// the beach army's field-grey plate (violent maps only), matching the plate on the machines themselves
+const FIELD = { grunt: 0x78846c, phase: 0x78846c, sentinel: 0x5f6a58, elite: 0x8a8a58 };
 const GLOW = { grunt: [2.2, 0.05, 0.02], phase: [0.1, 1.8, 2.4], veteran: [2.4, 0.9, 0.02] };
 const CLOD = [0xb59d74, 0x8a7656, 0x6d5c44];
 const UP = new THREE.Vector3(0, 1, 0);
@@ -88,6 +90,10 @@ function shapes() {
       bit(sphere(0.085, 8, 6), 0xff7a22, 0.03, 0.34, 0.12, 0, 0, 0, 1),
     ],
     clod: [bit(new THREE.DodecahedronGeometry(0.11, 0), ARMOUR)],
+    // a steel-pot helmet knocked loose: the pot and its flared rim
+    helm: [
+      bit(helmetGeo(12), ARMOUR, 0, -0.06, 0),
+    ],
   };
   return Object.fromEntries(Object.entries(list).map(([name, parts]) => [name, mergeGeometries(parts)]));
 }
@@ -187,10 +193,10 @@ export class Gibs {
     s.v.set(force.x * rand(1, 4) + rand(-3.2, 3.2), force.y * rand(1, 3) + rand(1.8, 6), force.z * rand(1, 4) + rand(-3.2, 3.2));
     s.w.set(rand(-9, 9), rand(-9, 9), rand(-9, 9));
     s.q.setFromAxisAngle(_axis.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), rand(TAU));
-    s.color.set(TINT[type] ?? TINT.grunt);
+    s.color.set((this._violent && FIELD[type]) || (TINT[type] ?? TINT.grunt));
     s.glow = GLOW[type] ?? GLOW.grunt;
     s.scale = size;
-    s.rest = (kind === 'torso' ? 0.17 : kind === 'head' ? 0.18 : kind === 'chip' ? 0.04 : 0.09) * size;
+    s.rest = (kind === 'torso' ? 0.17 : kind === 'head' ? 0.18 : kind === 'helm' ? 0.1 : kind === 'chip' ? 0.04 : 0.09) * size;
     s.age = 0;
     s.life = (kind === 'chip' ? rand(1.4, 2.6) : rand(3.4, 5)) * (0.75 + 0.25 * this._scale);
     s.burn = burn;
@@ -202,6 +208,8 @@ export class Gibs {
   head(at, dir, type, size) {
     const s = this.spawn('head', at, 0, dir, type, size);
     s.v.set(dir.x * rand(3, 5) + rand(-1, 1), rand(3.5, 5.5), dir.z * rand(3, 5) + rand(-1, 1));
+    const helm = this.spawn('helm', at, 0, dir, type, size);
+    if (helm) helm.v.set(dir.x * rand(2, 4) + rand(-1.5, 1.5), rand(4.5, 6.5), dir.z * rand(2, 4) + rand(-1.5, 1.5));
     this.fx.sparks(at, UP, [1.2, 2.6, 5], 14, 5, 0.07);
     this.oil(at, 5);
   }
@@ -214,7 +222,7 @@ export class Gibs {
       _at.copy(center); _at.y += dy * g;
       for (let i = 0; i < n; i++) this.spawn(kind, _at, spread * g, _push, type, g);
     };
-    if (head) part('head', this.some(1), 0.55, 0.05);
+    if (head) { part('head', this.some(1), 0.55, 0.05); part('helm', this.some(1), 0.7, 0.05); }
     part('torso', this.some(1), 0.1, 0.05);
     part('arm', this.some(2), 0.15, 0.35);
     part('thigh', this.some(2), -0.35, 0.18);

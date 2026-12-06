@@ -49,12 +49,12 @@ const _muzzle = new THREE.Vector3(), _aim = new THREE.Vector3();
 const _options = [];
 
 export class Enemy extends Actor {
-  constructor(scene, M, type, pos, hpScale = 1, { hard = null, armored = false } = {}) {
+  constructor(scene, M, type, pos, hpScale = 1, { hard = null, armored = false, field = false } = {}) {
     const T = figures(type, hard, armored);
     super(type, 'machine', T.hp * hpScale, T.radius);
     this.T = T;
     this.armored = armored;
-    this.model = createRobot(M, type, armored);
+    this.model = createRobot(M, type, armored, field);
     scene.add(this.model.root);
     this.pos.copy(pos);
     this.spawnT = 0.8;

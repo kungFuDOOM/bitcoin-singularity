@@ -289,7 +289,7 @@ export class Mirror {
 
   spawn(row) {
     const g = this.g;
-    const e = new Enemy(g.scene, g.M, row.type, new THREE.Vector3(row.x, row.y, row.z), 1, { hard: g.map.hard, armored: row.armored });
+    const e = new Enemy(g.scene, g.M, row.type, new THREE.Vector3(row.x, row.y, row.z), 1, { hard: g.map.hard, armored: row.armored, field: g.map.id === 'beach' });
     g.world.robots?.add(e.model);
     e.hp = row.hp; e.maxHp = row.maxHp; e.spawnT = row.spawnT; e.yaw = row.yaw;
     this.enemies.set(row.id, e);

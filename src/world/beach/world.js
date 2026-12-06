@@ -16,6 +16,7 @@ import { buildWounded, WOUNDED } from './wounded.js';
 import { BattleFx } from './battleFx.js';
 import { Assault } from './assault.js';
 import { RobotBatch } from '../../render/robotBatch.js';
+import { bannerMaterial, addBanner } from './banners.js';
 
 // landing craft: [x, half width]; the squad rides in on the first
 const BOATS = [[0, 3.5], [-30, 2.4], [-16, 2.4], [16, 2.4], [31, 2.4]];
@@ -145,6 +146,8 @@ export class BeachWorld extends World {
     /** The inside of a firing slit: no light gets in there. */
     this.dark = new THREE.MeshBasicMaterial({ color: 0x060504 });
     this.dark.userData.noShadow = true;
+    /** The red banners of the machine army, one material for all of them. */
+    this.banner = bannerMaterial();
     const sand = sandSurface();
     const std = (o) => new THREE.MeshStandardMaterial(o);
     this.sandMaps = sand;
@@ -533,6 +536,10 @@ export class BeachWorld extends World {
     // scorching above the slit from all that firing, and sandbags on the roof
     b.box(m.char, w * 0.5, 0.2, 0.03, ...at(0.2, 2.5, 2.22), { ry, tint: 0x2a2a2a });
     for (let k = -2; k <= 2; k++) this.put('bag', ...at(k * 0.78 * (w / 5), 2.86, 1.55), 0, ry, 0, 1, 1.1, 1, 0xa89a78);
+    // a pole at the roof's corner and the army's flag streaming off it, facing the beach
+    const pole = -w * 0.4;
+    limb(b, m.char, at(pole, 2.75, 1.0), at(pole, 4.7, 1.0), 0.04);
+    addBanner(b, this.banner, ...at(pole + 0.82, 4.05, 1.0), ry, 1.5, 1.2, true);
     const muzzle = at(0.2, 1.52, 2.65);
     this.nests.push({ x: muzzle[0], y: muzzle[1], z: muzzle[2] });
   }
@@ -609,6 +616,8 @@ export class BeachWorld extends World {
         bf.box(m.concrete, 2.4, 0.2, 0.45, px, 2.36, front + 1.02, { tint: 0xb4b4ac });
       }
       bf.box(this.neon, w, 0.09, 0.05, x, 3.7, front + 0.93, { tint: 0x901008 });
+      // banners hung in the gaps between the slits
+      for (let px = a + 4.5; px < c - 1; px += 4.2) addBanner(bf, this.banner, px, 2.75, front + 1.06, 0, 1.3, 2.6);
       this.collision.add(x, front, w, 1.8, 4.7, 0, 'bunker');
       if (Math.abs(x) < 30) this.nests.push({ x: x + 0.3, y: 2.7, z: front + 1.3 });
     }
@@ -621,6 +630,8 @@ export class BeachWorld extends World {
         bf.box(m.concrete, 3.6, 0.22, 0.45, x, y - 0.42, front + 2.74, { tint: 0xb4b4ac });
       }
       for (const dx of [-2.2, 2.2]) bf.box(this.neon, 0.16, 7.5, 0.07, x + dx, 4.6, front + 2.62, { tint: 0xb01408 });
+      limb(bf, m.char, [x - 2.4, 9.7, front + 2.2], [x - 2.4, 12.2, front + 2.2], 0.05);
+      addBanner(bf, this.banner, x - 2.4 + 1.1, 11.4, front + 2.2, 0, 2.1, 1.6, true);
       this.collision.add(x, front, 5.2, 5.2, 9, 0, 'bunker');
       this.nests.push({ x, y: 7, z: front + 2.9 });
     }
@@ -641,6 +652,9 @@ export class BeachWorld extends World {
       }
     }
     b.box(m.char, 24, 1.1, 0.12, 0, 19.2, z + 1.14, { tint: 0x1c1c1c });
+    // the great banners: down every buttress of the cliff-top bunker, and two across its upper block
+    for (let x = -30; x <= 30; x += 10) addBanner(b, this.banner, x, 10.4, z + 2.84, 0, 1.7, 8.6);
+    for (const x of [-16.5, 16.5]) addBanner(b, this.banner, x, 19.2, z + 1.17, 0, 4.2, 4.2);
     for (const y of [6.7, 13.1]) b.box(this.neon, 68, 0.13, 0.06, 0, y, z + 1.66, { tint: 0x901008 });
     this.collision.add(0, -255.3, 68, 3.8, 17, 0, 'bunker');
     // cover round the core, kept low and off the straight line to it
@@ -707,6 +721,7 @@ export class BeachWorld extends World {
 
   update(t, camera) {
     this.sea.material.uniforms.time.value = t;
+    this.banner.userData.time.value = t;
     super.update(t, camera);
   }
 

@@ -15,7 +15,7 @@ export class RobotBatch {
     for (const type of Object.keys(TYPES)) {
       for (const armored of [false, true]) {
         const count = new Map();
-        createRobot(M, type, armored).root.traverse((o) => {
+        createRobot(M, type, armored, true).root.traverse((o) => {
           if (!o.isMesh) return;
           if (!wanted.has(o.material)) wanted.set(o.material, { geometries: new Set(), most: 0, cast: false, receive: false });
           const w = wanted.get(o.material);
