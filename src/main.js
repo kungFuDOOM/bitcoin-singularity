@@ -77,7 +77,7 @@ async function boot() {
   const M = makeCharacterMaterials(assets, mats, metalEnv);
   M.glowTex = fx.glowTex;
   let world = new map.World(scene, mats, M);
-  fx.setMap(map.fires, map.haze);
+  fx.setMap(map.fires, map.haze, world.fxLook);
   fx.gibs = new Gibs(scene, M, fx);
   fx.gibs.collision = world.collision;
   /** What outlives a map: everything else a world uploaded is freed when it is swapped out. */
@@ -232,7 +232,7 @@ async function boot() {
     map = MAPS[id];
     scene.environmentIntensity = map.envIntensity;
     world = new map.World(scene, mats, M);
-    fx.setMap(map.fires, map.haze);
+    fx.setMap(map.fires, map.haze, world.fxLook);
     fx.gibs.collision = world.collision;
     game.setMap(world, map);
     applyTier(pipeline.tier);

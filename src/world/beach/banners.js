@@ -27,9 +27,9 @@ transformed += normal * (sin(ph) + 0.5 * sin(ph * 2.1 + 1.3)) * 0.07 * aSway;`);
 
 /**
  * A banner `w` wide and `h` tall, centred at (x, y, z) and turned `ry` about the vertical,
- * its cloth facing local +z. `hang` fixes the top edge (hanging) or the near edge (a flag).
+ * its cloth facing local +z. `flag` fixes the near edge (a flag on a pole) rather than the top edge (hanging).
  */
-export function bannerGeometry(x, y, z, ry, w, h, flag = false) {
+function bannerGeometry(x, y, z, ry, w, h, flag = false) {
   const g = new THREE.PlaneGeometry(w, h, 4, 6).toNonIndexed();
   clothUVs(g, w, h);
   const p = g.attributes.position, sway = new Float32Array(p.count);

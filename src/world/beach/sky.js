@@ -33,6 +33,11 @@ export function createBeachSky() {
         // the low sun, mostly hidden: a warm band under the cloud and a soft disc
         float band = exp(-pow((d.y - 0.085) * 15.0, 2.0));
         col += vec3(1.0, 0.62, 0.34) * (pow(sun, 9.0) * 0.4 * (0.4 + band) + pow(sun, 260.0) * 1.5 * (1.0 - heavy * 0.75));
+        // crepuscular rays: shafts fanning out of the cloud bank from the hidden sun, thickest nearest it
+        vec3 rt = normalize(cross(dawn, vec3(0.0, 1.0, 0.0))), up2 = cross(rt, dawn), tt = d - dawn * dot(d, dawn);
+        float ang = atan(dot(tt, up2), dot(tt, rt));
+        float rays = smoothstep(0.42, 0.86, n(vec2(ang * 5.0 + time * 0.012, 3.1)) * 0.65 + n(vec2(ang * 13.0 - time * 0.02, 7.7)) * 0.35);
+        col += vec3(1.0, 0.7, 0.42) * rays * pow(sun, 2.5) * 0.3 * (1.0 - heavy * 0.45) * smoothstep(0.0, 0.1, d.y);
         col = mix(haze, col, smoothstep(-0.02, 0.08, d.y));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
