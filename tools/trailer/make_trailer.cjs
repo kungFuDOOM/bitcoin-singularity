@@ -199,7 +199,10 @@ async function main() {
         window.cancelAnimationFrame = () => { cb = null; };
         window.__step = (ms) => { stamp += ms; const f = cb; cb = null; if (f) f(stamp); return !!f; };
       });
-      await page.goto(`${base}/?shot=trailer${CUT.map ? `&map=${CUT.map}` : ''}`);
+      // the dev server can be slow to answer while the other workers render: be patient, and try again
+      for (let tries = 0; ; tries++) {
+        try { await page.goto(`${base}/?shot=trailer${CUT.map ? `&map=${CUT.map}` : ''}`, { timeout: 180000 }); break; } catch (e) { if (tries >= 2) throw e; log(`${shot.name}: page load retry`); }
+      }
       for (let i = 0; i < 2000; i++) {
         const up = await page.evaluate(() => { window.__step(16); return !!(window.__game && window.__game.state === 'playing'); });
         if (up) break;
