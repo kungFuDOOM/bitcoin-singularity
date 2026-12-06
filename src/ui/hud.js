@@ -1,9 +1,7 @@
 import * as THREE from 'three';
-import { BUILDINGS } from '../world/world.js';
 import { clamp, retain } from '../core/utils.js';
 import { OVERCHARGE } from '../entities/quantum.js';
-import { BOUNDS, CANAL, CANAL_WATER } from '../world/layout.js';
-import { WAVE_COUNT } from '../game/waves.js';
+import { BOUNDS } from '../world/layout.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3();
@@ -55,7 +53,8 @@ export class HUD {
   reset() {
     for (const id of ['toasts', 'feed', 'numbers', 'indicators', 'popups']) $(id).innerHTML = '';
     this.numbers = []; this.indicators = [];
-    this.bannerT = 0; this.markT = 0; this.vignette = 0; this.calloutT = 0; this.scanT = 0;
+    this.bannerT = 0; this.markT = 0; this.vignette = 0; this.flashT = 0; this.calloutT = 0; this.scanT = 0;
+    this.danger('');
     $('banner').classList.remove('show');
     $('overcharge').classList.remove('on');
     $('hud').classList.remove('charged');
@@ -77,6 +76,12 @@ export class HUD {
   }
 
   objective(text) { this.set('objective-text', text); }
+
+  /** The warning over the crosshair: '', 'shell' or 'mg'. */
+  danger(kind) {
+    this.set('danger', kind === 'shell' ? 'INCOMING — MOVE!' : kind === 'mg' ? 'MG FIRE — GET TO COVER' : '');
+    this.set('danger', kind, 'className');
+  }
 
   banner(title, sub) {
     $('banner').querySelector('h2').textContent = title;
@@ -129,9 +134,12 @@ export class HUD {
     if (this.numbers.length > 24) this.numbers.shift().el.remove();
   }
 
-  hurt(from) {
-    this.vignette = Math.min(1, this.vignette + 0.4);
+  /** `heavy` (a nest or a shell) floods the screen red and leaves a thicker pointer to where it came from. */
+  hurt(from, heavy = false) {
+    this.vignette = Math.min(1, this.vignette + (heavy ? 0.75 : 0.4));
+    if (heavy) this.flashT = 0.32;
     const el = document.createElement('i');
+    if (heavy) el.className = 'heavy';
     $('indicators').appendChild(el);
     this.indicators.push({ el, from: from.clone(), t: 1.1 });
     if (this.indicators.length > 6) this.indicators.shift().el.remove();
@@ -164,7 +172,7 @@ export class HUD {
     this.set('kills', String(game.kills));
     if (game.score !== this.scoreShown) this.scoreText = (this.scoreShown = game.score).toLocaleString('en-US'); // costly to format
     this.set('score', this.scoreText);
-    this.set('wave', game.wave > WAVE_COUNT ? 'FINAL ASSAULT' : game.wave === 0 ? 'STAND BY' : `WAVE ${game.wave} / ${WAVE_COUNT}`);
+    this.set('wave', game.wave > game.waveCount ? 'FINAL ASSAULT' : game.wave === 0 ? 'STAND BY' : `WAVE ${game.wave} / ${game.waveCount}`);
 
     const core = game.core;
     this.set('corebar', game.phase === 'core' ? 'block' : 'none', 'display');
@@ -193,6 +201,8 @@ export class HUD {
     if (this.bannerT <= 0) $('banner').classList.remove('show');
 
     this.vignette = Math.max(0, this.vignette - dt * 0.9);
+    this.flashT = Math.max(0, (this.flashT || 0) - dt);
+    this.set('hitflash', (this.flashT * 2.4).toFixed(2), 'opacity');
     const hurt = p.alive ? Math.pow(clamp((80 - p.hp) / 70, 0, 1), 1.1) : 1;
     const beat = p.alive && p.hp < 35 ? 0.08 * Math.sin(game.time * 7) : 0;
     this.set('vignette', clamp(this.vignette * 0.85 + hurt + beat, 0, 1).toFixed(2), 'opacity');
@@ -309,9 +319,10 @@ export class HUD {
     g.fillStyle = 'rgba(14,12,11,.72)'; g.fillRect(0, 0, S, S);
     g.translate(S / 2, S / 2); g.rotate(p.yaw); g.scale(scale, scale); g.translate(-p.pos.x, -p.pos.z);
     g.fillStyle = 'rgba(160,140,120,.42)';
-    for (const [x, z, w, d] of BUILDINGS) g.fillRect(x - w / 2, z - d / 2, w, d);
+    const { blocks, water } = game.world.minimap;
+    for (const [x, z, w, d] of blocks) g.fillRect(x - w / 2, z - d / 2, w, d);
     g.fillStyle = 'rgba(50,120,150,.5)';
-    for (const [a, c] of CANAL_WATER) g.fillRect(a, CANAL.minZ, c - a, CANAL.maxZ - CANAL.minZ);
+    for (const [x, z, w, d] of water) g.fillRect(x - w / 2, z - d / 2, w, d);
     g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1; g.strokeRect(BOUNDS.minX, BOUNDS.minZ, BOUNDS.maxX - BOUNDS.minX, BOUNDS.maxZ - BOUNDS.minZ);
     const dot = (x, z, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, z, r, 0, Math.PI * 2); g.fill(); };
     const { x: cx, z: cz } = game.core.pos;

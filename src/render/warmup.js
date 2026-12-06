@@ -63,17 +63,20 @@ function drawEverything(pipeline, fx, actorShadows) {
   // empty instanced pools need one (zero-sized) instance to be drawn at all
   const pools = [fx.smoke, fx.flame, fx.glow, fx.code].map((p) => p.mesh.geometry);
   const counts = pools.map((g) => g.instanceCount), shadows = actorShadows.mesh.count, bloom = pipeline.bloom.enabled;
+  const wreckage = fx.gibs?.meshes ?? [], pieces = wreckage.map((m) => m.count);
   try {
     for (const [o] of saved) { o.visible = true; o.frustumCulled = false; }
     for (const [light] of dark) light.visible = false;
     for (const g of pools) g.instanceCount = 1;
     actorShadows.mesh.count = 1;
+    for (const m of wreckage) m.count = 1;
     pipeline.bloom.enabled = true; // a rung without bloom may climb back to it
     pipeline.invalidateShadows();
     pipeline.render(0, true);
   } finally {
     pools.forEach((g, i) => { g.instanceCount = counts[i]; });
     actorShadows.mesh.count = shadows;
+    wreckage.forEach((m, i) => { m.count = pieces[i]; });
     pipeline.bloom.enabled = bloom;
     for (const [o, visible, culled] of saved) { o.visible = visible; o.frustumCulled = culled; }
   }

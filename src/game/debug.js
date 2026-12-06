@@ -1,13 +1,10 @@
 import * as THREE from 'three';
-import { AREAS } from '../world/areas.js';
-import { SPAWNS } from '../world/world.js';
 import { CORE, BOUNDS } from '../world/layout.js';
-import { WAVE_COUNT } from './waves.js';
 
 const rad = THREE.MathUtils.degToRad;
 
 /** window.__game hooks and URL presets for automated screenshots. */
-export function setupDebug(game, { deploy, params, input, tick, music, pipeline, online }) {
+export function setupDebug(game, { deploy, params, input, tick, music, pipeline, switchMap, online }) {
   window.__game = {
     /** Online play state. */
     get net() { return online?.()?.info || { role: null, code: null, peers: 0, lastSnapshotAge: null }; },
@@ -51,14 +48,32 @@ export function setupDebug(game, { deploy, params, input, tick, music, pipeline,
     },
     /** Runs the main-loop logic without rendering (for slow headless renderers). */
     tick(dt = 1 / 60, n = 1) { for (let i = 0; i < n; i++) tick(dt); },
-    /** 1-10 starts that wave in its district; 11 is the core fight. */
+    /** The map being played ('city' or 'beach'); setMap abandons any match and loads another. */
+    get map() { return game.map.id; },
+    setMap(id) { switchMap(id); return game.map.id; },
+    get waveCount() { return game.waveCount; },
+    /** The beach's wounded squad members: [x, z, facing, pose, missing limb]. */
+    get wounded() { return game.world.wounded?.list || []; },
+    /** Spawns a machine `ahead` metres in front of the player and destroys it, for pictures and checks. */
+    explodeMachine(type = 'sentinel', ahead = 7) {
+      if (game.state !== 'playing') deploy(false);
+      const p = game.player, dir = new THREE.Vector3(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
+      const e = game.spawnEnemy(type, p.pos.clone().addScaledVector(dir, ahead).setY(0));
+      e.spawnT = 0; e.sync(0);
+      game.damageEnemy(e, 1e9, { point: e.center(), dir, source: p });
+      return e.id;
+    },
+    /** Pieces of wreckage currently alive, and the share of the full pool in use. */
+    get wreckage() { const g = game.fx.gibs; return { pieces: g ? g.count - g.sand : 0, scale: g?.scale ?? 0 }; },
+    /** Numbered waves start in their district; one past the last is the core fight. */
     skipToWave(n) { if (game.state !== 'playing') deploy(false); game.skipToWave(n); },
-    get spawnPoints() { return SPAWNS; },
+    get spawnPoints() { return game.map.spawns; },
     /** The districts in route order. */
-    get districts() { return AREAS.map((a, i) => ({ wave: i + 1, name: a.name, at: a.at, ammo: a.ammo, spawns: a.spawns })); },
+    get districts() { return game.map.areas.map((a, i) => ({ wave: i + 1, name: a.name, at: a.at, ammo: a.ammo, spawns: a.spawns })); },
     /** Moves the squad to a district, by wave number or name. */
     teleport(which) {
-      const area = typeof which === 'number' ? AREAS[which - 1] : AREAS.find((a) => a.name === which);
+      const { areas } = game.map;
+      const area = typeof which === 'number' ? areas[which - 1] : areas.find((a) => a.name === which);
       if (!area) return false;
       if (game.state !== 'playing') deploy(false);
       game.teleport(area);
@@ -103,7 +118,7 @@ export function setupDebug(game, { deploy, params, input, tick, music, pipeline,
     pipeline.override = cam;
     labels = document.createElement('div');
     labels.id = 'overview-labels';
-    const marks = [...AREAS.map((a, i) => [`${i + 1} · ${a.name}`, a.at, '#ffd34a']), ['SINGULARITY CORE', [CORE.x, CORE.z], '#ff5a48']];
+    const marks = [...game.map.areas.map((a, i) => [`${i + 1} · ${a.name}`, a.at, '#ffd34a']), ['SINGULARITY CORE', [CORE.x, CORE.z], '#ff5a48']];
     marks.forEach(([text, [x, z], color], i) => {
       const at = new THREE.Vector3(x, 0, z).project(cam);
       const d = document.createElement('div');
@@ -138,7 +153,7 @@ export function setupDebug(game, { deploy, params, input, tick, music, pipeline,
       }
       game.queue.splice(0, 5);
     } else if (shot === 'core') {
-      game.skipToWave(WAVE_COUNT + 1);
+      game.skipToWave(game.waveCount + 1);
       place(p, CORE.x + 0.8, CORE.z + 17.5);
       p.yaw = 0.045; p.pitch = 0.17;
       game.teammates.forEach((t, i) => place(t, CORE.x + [-3.4, 3.8, 4.5][i], CORE.z + [13.6, 10.5, 16.5][i], Math.PI));

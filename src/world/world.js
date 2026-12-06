@@ -7,8 +7,9 @@ import { Collision } from './collision.js';
 import { createSky, FOG_COLOR, SUN_DIR } from './sky.js';
 import { QuantumProps } from './quantumProps.js';
 import { buildDistricts, DISTRICT_BUILDINGS, DISTRICT_SPAWNS, DISTRICT_FIRES } from './districts.js';
-import { BOUNDS, CORE, CANAL } from './layout.js';
+import { BOUNDS, CORE, CANAL, CANAL_WATER } from './layout.js';
 import { seeded, matrix, TAU } from '../core/utils.js';
+import { releaseTexture } from '../render/textures.js';
 
 // [centerX, centerZ, width, depth, floors, material]
 const CITY_BUILDINGS = [
@@ -51,14 +52,19 @@ const SUN_UP = SUN_DIR.clone().cross(SUN_RIGHT).normalize();
 const SHADOW_HALF = 62;
 const _focus = new THREE.Vector3();
 const FAR_MIN = 600; // vertices
+const NONE = [];
 const SPLIT_LUMPS = 800; // a stretch with more rubble lumps than this draws them in four parts
 // turns the charred material into the near-black of a building's insides, sparing a draw call
 const INTERIOR = new THREE.Color(0.52, 0.47, 0.5);
 
 export class World {
-  constructor(scene, mats) {
+  constructor(scene, mats, M = null) {
     this.scene = scene;
     this.mats = mats;
+    this.M = M; // character materials, for maps that dress the ground with coin soldiers
+    /** Everything this map owns (the core included) hangs off this, so switching maps can throw it away. */
+    this.container = new THREE.Group();
+    scene.add(this.container);
     /** Glowing trim, tinted per part. */
     this.neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 2, 2), vertexColors: true });
     this.neon.userData.noShadow = true;
@@ -66,7 +72,7 @@ export class World {
     this.coverPoints = [];
     this.rng = seeded(1337);
     this.root = new THREE.Group();
-    scene.add(this.root);
+    this.container.add(this.root);
     this.ranges = RANGES.full;
     this.showAll = false; // the overview camera sees the whole map
     this.stretches = STRETCHES.map(([minZ, maxZ]) => {
@@ -75,11 +81,34 @@ export class World {
       return { minZ, maxZ, group, b: new Builder(), litter: [], key: -1 };
     });
 
-    this.sky = createSky();
-    scene.add(this.sky);
-    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0112);
+    FOG_COLOR.setHex(this.fogColor); // shared with the particles' own fog
+    this.sky = this.makeSky();
+    this.container.add(this.sky);
+    scene.fog = new THREE.FogExp2(FOG_COLOR, this.fogDensity);
 
     this.lights();
+    this.build();
+    freeze(this.root);
+  }
+
+  get fires() { return FIRES; }
+  get fogColor() { return 0x66494a; }
+  get fogDensity() { return 0.0112; }
+  makeSky() { return createSky(); }
+
+  /** What the minimap draws: solid footprints and water, as [centreX, centreZ, width, depth]. */
+  get minimap() {
+    return (this.map2d ||= { blocks: BUILDINGS.map((d) => d.slice(0, 4)), water: CANAL_WATER.map(([a, c]) => [(a + c) / 2, (CANAL.minZ + CANAL.maxZ) / 2, c - a, CANAL.maxZ - CANAL.minZ]) });
+  }
+
+  /** Cosmetic life that follows the match (only some maps have any). */
+  ambient() {}
+  /** Scales cosmetic set pieces with the graphics tier, 0..1. */
+  setFxLevel() {}
+
+  /** The city: the old town and the districts north of it. */
+  build() {
+    const mats = this.mats;
     const base = new Builder(); // always drawn: the ground and the far skyline
     this.ground(base);
     for (const def of BUILDINGS) this.building(this.stretch(def[1]).b, ...def);
@@ -96,16 +125,38 @@ export class World {
     this.root.add(contactShadows(this.collision.boxes));
     this.motes = new Motes();
     this.root.add(this.motes.points);
-    freeze(this.root);
+  }
+
+  /**
+   * Takes the map out of the scene and frees what it uploaded. `keep` holds the materials
+   * shared between maps; their textures are kept with them.
+   */
+  dispose(keep) {
+    this.scene.remove(this.container);
+    const textures = new Set(keep.textures);
+    for (const m of keep.materials) for (const v of Object.values(m)) if (v?.isTexture) textures.add(v);
+    const geometries = new Set(), materials = new Set();
+    this.container.traverse((o) => {
+      if (o.geometry && !o.isSprite) geometries.add(o.geometry);
+      for (const m of [o.material].flat()) if (m && !keep.materials.has(m)) materials.add(m);
+      if (o.isInstancedMesh) o.dispose();
+    });
+    for (const g of geometries) g.dispose();
+    for (const m of materials) {
+      for (const v of Object.values(m)) if (v?.isTexture && !textures.has(v)) releaseTexture(v);
+      m.dispose();
+    }
+    this.sun.shadow.dispose();
+    this.container.clear();
   }
 
   /** The stretch of map that `z` falls in. */
   stretch(z) { return this.stretches.find((s) => z >= s.minZ) || this.stretches[this.stretches.length - 1]; }
 
-  lights() {
+  lights({ sky = 0x96aace, earth = 0x553a28, ambient = 1.4, sun: sunColor = 0xffa258, sunPower = 4.1, fill: fillColor = 0x5f94cc, fillPower = 1.15 } = {}) {
     // warm low sun against a cool sky fill: the teal/orange split starts in the lighting
-    this.scene.add(new THREE.HemisphereLight(0x96aace, 0x553a28, 1.4));
-    const sun = new THREE.DirectionalLight(0xffa258, 4.1);
+    this.container.add(new THREE.HemisphereLight(sky, earth, ambient));
+    const sun = new THREE.DirectionalLight(sunColor, sunPower);
     sun.position.copy(SUN_DIR).multiplyScalar(90);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -114,11 +165,11 @@ export class World {
     sun.shadow.bias = -0.00025;
     sun.shadow.normalBias = 0.045;
     sun.shadow.radius = 1.6;
-    this.scene.add(sun, sun.target);
+    this.container.add(sun, sun.target);
     this.sun = sun;
-    const fill = new THREE.DirectionalLight(0x5f94cc, 1.15);
+    const fill = new THREE.DirectionalLight(fillColor, fillPower);
     fill.position.set(40, 30, -30);
-    this.scene.add(fill);
+    this.container.add(fill);
   }
 
   /** Moves the shadow box along the route with the camera, in whole texels so edges don't crawl. */
@@ -480,7 +531,7 @@ export class World {
 
   fireLights() {
     const m = this.mats, r = this.rng;
-    for (const [x, y, z, s] of FIRES) {
+    for (const [x, y, z, s] of this.fires) {
       const b = this.stretch(z).b;
       for (let i = 0; i < 14; i++) b.box(m.char, r.range(0.5, 1.1) * s, 0.1, 0.13, x + r.range(-0.5, 0.5) * s, y - 0.2 + r() * 0.2, z + r.range(-0.5, 0.5) * s, { ry: r() * 3, rz: r.range(-0.5, 0.5) });
       for (let i = 0; i < 10; i++) b.box(m.ember, 0.12, 0.06, 0.12, x + r.range(-0.55, 0.55) * s, y - 0.22 + r() * 0.12, z + r.range(-0.55, 0.55) * s, { ry: r() * 3, tint: 0xa8a098 });
@@ -488,7 +539,7 @@ export class World {
     // a fixed handful of lights that move to whichever fires are nearest: adding lights would recompile shaders
     this.lightsFire = Array.from({ length: FIRE_LIGHTS }, () => {
       const l = new THREE.PointLight(0xff651a, 20, 18, 1.8);
-      this.scene.add(l);
+      this.container.add(l);
       return l;
     });
     this.litAt = null;
@@ -498,7 +549,7 @@ export class World {
   placeFireLights(at) {
     if (this.litAt !== null && Math.abs(at.z - this.litAt) < 4) return;
     this.litAt = at.z;
-    const near = [...FIRES].sort((a, b) => Math.hypot(a[0] - at.x, a[2] - at.z) - Math.hypot(b[0] - at.x, b[2] - at.z));
+    const near = [...this.fires].sort((a, b) => Math.hypot(a[0] - at.x, a[2] - at.z) - Math.hypot(b[0] - at.x, b[2] - at.z));
     this.lightsFire.forEach((l, i) => {
       const [x, y, z, s] = near[i];
       l.position.set(x, y + 1.6, z);
@@ -540,6 +591,7 @@ export class World {
         mesh.visible = full || far >= FAR_MIN || (far > 0 && !!mesh.material.userData.noShadow);
         mesh.geometry.setDrawRange(0, full ? Infinity : far);
       }
+      for (const p of s.props || NONE) p.mesh.castShadow = p.cast && near;
       for (const l of s.litter) {
         l.mesh.visible = l.fine ? near : litter;
         l.mesh.castShadow = l.cast && near;
@@ -576,4 +628,4 @@ function plain(mat) {
   return plainCache.get(mat);
 }
 
-export { BUILDINGS };
+export { STRETCHES, BUILDINGS };

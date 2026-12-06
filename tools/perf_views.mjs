@@ -1,9 +1,20 @@
 // Renderer counters (draw calls, triangles) and JS heap allocation at a few fixed views,
 // for before/after comparisons.
-//   npm run build && node tools/perf_views.mjs
+//   npm run build && node tools/perf_views.mjs [--map=city|beach] [output dir for a picture of each view]
+import { mkdir } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { launch } from './headless.mjs';
 
-const VIEWS = [['start', 0, 40, 0], ['north-node', 0, -18, 0], ['orphan-blocks', -6, -166, 0], ['core-gate', 0, -200, 0]];
+const args = process.argv.slice(2);
+const MAP = args.find((a) => a.startsWith('--map='))?.slice(6) || 'city';
+const OUT = args.find((a) => !a.startsWith('--'));
+// [name, x, z, yaw]
+const ALL = {
+  city: [['start', 0, 40, 0], ['north-node', 0, -18, 0], ['orphan-blocks', -6, -166, 0], ['core-gate', 0, -200, 0]],
+  beach: [['start', 0, 45, 0], ['tank-trap-flats', -2, 24, 0], ['seawall', 4, -30, 0], ['bluff-node', 4, -90, 0], ['halving-hill', -6, -166, 0], ['core-bunker', 0, -200, 0]],
+};
+const VIEWS = ALL[MAP];
+if (!VIEWS) throw new Error(`unknown map "${MAP}"`);
 const SAMPLES = 40;
 
 // Defines `__heap(step)` in the page: the mean heap growth of one call, in bytes. Calls during
@@ -22,7 +33,8 @@ const METER = `window.__heap = (step) => {
 }; true`;
 
 const page = await launch();
-await page.open('?autostart=1');
+await page.open(`?autostart=1&map=${MAP}`);
+if (OUT) await mkdir(resolve(OUT), { recursive: true });
 await page.evaluate(METER);
 const out = [];
 for (const quality of ['high', 'low']) {
@@ -42,6 +54,7 @@ for (const quality of ['high', 'low']) {
       return row;
     })()`);
     out.push({ quality, view: name, ...r });
+    if (OUT) await page.screenshot(join(resolve(OUT), `${MAP}-${name}-${quality}.png`));
   }
   // allocation in a fight, where the counts vary from run to run; frames are drawn between ticks
   const fight = await page.evaluate(`(() => {
@@ -59,6 +72,7 @@ for (const quality of ['high', 'low']) {
   })()`);
   out.push({ quality, view: 'wave-5-fight', ...fight });
 }
+console.log(`map: ${MAP}`);
 console.table(out);
 if (page.errors.length) console.log('console errors:', page.errors);
 await page.close();

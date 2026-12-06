@@ -7,6 +7,7 @@ import { TYPES } from '../entities/enemy.js';
 import { SQUAD } from '../entities/teammate.js';
 import { cleanName } from './profileName.js';
 import { WAVE_COUNT } from '../game/waves.js';
+import { isMap } from '../world/mapIds.js';
 
 const r1 = (v) => Math.round(v * 10) / 10;
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -57,13 +58,13 @@ const humanFlags = (p) => (p.crouching ? 1 : 0) | (p.slideT > 0 ? 2 : 0) | (p.wa
 export function packWorld(g, hostName, state, objective, pickupId) {
   const p = g.player;
   return {
-    t: 's', st: state, m: g.match, tm: r3(g.time), w: g.wave, ph: g.phase, tr: r1(g.timer || 0), q: g.queue.length,
+    t: 's', st: state, mp: g.map.id, m: g.match, tm: r3(g.time), w: g.wave, ph: g.phase, tr: r1(g.timer || 0), q: g.queue.length,
     k: g.kills, sc: g.score, hd: g.headshots, dc: r2(g.decrypt), co: [Math.round(g.core.hp), g.core.shielded ? 1 : 0], re: g.reached ? 1 : 0, ob: objective,
     H: [hostName, ...v3(p.pos), r3(p.aimYaw), Math.ceil(p.hp), humanFlags(p), r1(p.downT)],
     T: g.teammates.map((t) => [
       t.human ? t.name : 0, ...v3(t.pos), r3(t.human ? t.aimYaw : t.yaw), Math.ceil(t.hp), t.human ? humanFlags(t) : 0, r1(t.downT || 0),
     ]),
-    E: g.enemies.map((e) => [e.id, e.kind, ...v3(e.pos), r3(e.yaw), Math.round(e.hp), Math.round(e.maxHp), r2(Math.max(0, e.spawnT))]),
+    E: g.enemies.map((e) => [e.id, e.kind, ...v3(e.pos), r3(e.yaw), Math.round(e.hp), Math.round(e.maxHp), r2(Math.max(0, e.spawnT)), e.armored ? 1 : 0]),
     P: g.pickups.map((k) => [pickupId(k), k.type === 'qubit' ? 1 : 0, ...v3(k.mesh.position), r1(Math.min(9999, k.life)), k.mesh.scale.x > 1.1 ? 1 : 0]),
   };
 }
@@ -94,7 +95,7 @@ export function cleanSnapshot(s) {
   if (!Array.isArray(s.H) || !Array.isArray(s.T) || s.T.length !== SQUAD.length || !s.T.every(Array.isArray) || !Array.isArray(s.me)) return null;
   const h = s.H, me = s.me, co = list(s.co, 2);
   return {
-    st: s.st, m: int(s.m, 0, 1e9), tm: num(s.tm, 0, 1e7), w: int(s.w, 0, WAVE_COUNT + 1), ph: s.ph, tr: num(s.tr, 0, 1e5), q: int(s.q, 0, 100),
+    st: s.st, mp: isMap(s.mp) ? s.mp : null, m: int(s.m, 0, 1e9), tm: num(s.tm, 0, 1e7), w: int(s.w, 0, WAVE_COUNT + 1), ph: s.ph, tr: num(s.tr, 0, 1e5), q: int(s.q, 0, 100),
     k: int(s.k, 0, 1e7), sc: int(s.sc, 0, 1e9), hd: int(s.hd, 0, 1e7), dc: num(s.dc, 0, 100), co: [num(co[0], 0, 1e6), co[1] ? 1 : 0], re: !!s.re, ob: str(s.ob, 120),
     H: { name: cleanName(h[0], 'HOST'), x: pos(h[1]), y: pos(h[2]), z: pos(h[3]), yaw: num(h[4], -1e4, 1e4), hp: num(h[5], 0, 100), flags: int(h[6], 0, 7), downT: num(h[7], 0, 60) },
     T: s.T.map((r, i) => {
@@ -107,7 +108,7 @@ export function cleanSnapshot(s) {
       kills: int(me[12], 0, 1e5), waves: int(me[13], 0, WAVE_COUNT),
     },
     E: list(s.E, 40).filter((r) => Array.isArray(r) && own(TYPES, r[1])).map((r) => ({
-      id: int(r[0], 1, 1e9), type: r[1], x: pos(r[2]), y: pos(r[3]), z: pos(r[4]), yaw: num(r[5], -1e4, 1e4), hp: num(r[6], 0, 5000), maxHp: num(r[7], 1, 5000), spawnT: num(r[8], 0, 0.8),
+      id: int(r[0], 1, 1e9), type: r[1], x: pos(r[2]), y: pos(r[3]), z: pos(r[4]), yaw: num(r[5], -1e4, 1e4), hp: num(r[6], 0, 5000), maxHp: num(r[7], 1, 5000), spawnT: num(r[8], 0, 0.8), armored: !!r[9],
     })),
     P: list(s.P, 80).filter(Array.isArray).map((r) => ({ id: int(r[0], 1, 1e9), qubit: !!r[1], x: pos(r[2]), y: pos(r[3]), z: pos(r[4]), life: num(r[5], 0, 9999), crate: !!r[6] })),
   };
@@ -134,7 +135,10 @@ const EVENTS = {
   dmg: [20, (e) => [point(e[1]), int(e[2], 0, 999), !!e[3]]],
   mark: [20, (e) => [!!e[1], !!e[2]]],
   popup: [6, (e) => [typeof e[1] === 'number' ? int(e[1], 0, 1e6) : str(e[1], 12), str(e[2], 40), POPUP_CLASSES.has(e[3]) ? e[3] : '']],
-  hurt: [12, (e) => [point(e[1])]],
+  hurt: [24, (e) => [point(e[1]), !!e[2]]],
+  // HASH BEACH: a nest laid on a lane, and a shell on its way
+  mg: [8, (e) => [int(e[1], 0, 200), point(e[2]), point(e[3])]],
+  shell: [16, (e) => [point(e[1]), num(e[2], 0.2, 6)]],
   snd: [24, (e) => (SOUNDS.has(e[1]) ? [e[1], point(e[2]), num(e[3], 0, 1.5, 1)] : null)],
 };
 // events whose points may legitimately be missing

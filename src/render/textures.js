@@ -79,6 +79,12 @@ export function setAnisotropy(level) {
   for (const t of filtered) { t.anisotropy = level; t.needsUpdate = true; }
 }
 
+/** Frees a texture for good (a map being thrown away). */
+export function releaseTexture(t) {
+  filtered.delete(t);
+  t.dispose();
+}
+
 export function toTexture(c, { repeat = true, srgb = true } = {}) {
   const t = new THREE.CanvasTexture(c);
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -174,6 +180,20 @@ export function makeMaterials() {
   wet(mats.asphalt);
   wet(mats.paving);
   return mats;
+}
+
+/** Rippled, pebbly sand for the beach. Made when that map is, and freed with it. */
+export function sandSurface() {
+  return surface(512, 707, '#a8977a', (ctx, rng, s) => {
+    speckle(ctx, rng, s, 5200, ['#8b7b62', '#bfae90', '#7d6f5a', '#cdbfa2'], 0.5, 1.8);
+    speckle(ctx, rng, s, 120, ['#5f574b', '#d8ccb2', '#6e5f4c'], 1.6, 4);
+    ctx.strokeStyle = 'rgba(92,78,58,.2)'; ctx.lineWidth = 4;
+    for (let y = 8; y < s; y += 32) {
+      ctx.beginPath();
+      for (let x = 0; x <= s; x += 16) ctx.lineTo(x, y + Math.sin((x / s) * TAU * 3 + y) * 5);
+      ctx.stroke();
+    }
+  }, { contrast: 0.3, grain: 30, stain: [96, 82, 62] });
 }
 
 /** Smooth tiling noise used as a mask by surface shaders. */
