@@ -100,9 +100,11 @@
     C = cues;
     const add = (html, cls) => { const d = document.createElement('div'); d.className = `layer ${cls}`; d.innerHTML = html; document.body.insertBefore(d, $('end')); return d; };
     kicks = (C.kickers || []).map(([a, b, html, cls]) => [a, b, add(`<h3>${html}</h3><i></i>`, `kick ${cls}`)]);
-    dists = (C.labels || []).map(([a, b, n, name]) => [a, b, add(`<small>WAVE <b>${String(n).padStart(2, '0')}</b> / 10</small><h4>${name}</h4><i></i>`, 'dist')]);
+    dists = (C.labels || []).map(([a, b, n, name]) => [a, b, add(`<small>WAVE <b>${String(n).padStart(2, '0')}</b> / ${C.waves || 10}</small><h4>${name}</h4><i></i>`, 'dist')]);
     if (C.url) document.querySelector('#cta .url').textContent = C.url;
     if (C.how) document.querySelector('#cta .how').textContent = C.how;
+    if (C.tagQ) document.querySelector('#tag .q').textContent = C.tagQ;
+    if (C.tagS) document.querySelector('#tag .s').textContent = C.tagS;
   };
 
   function district(el, t, a, b) {

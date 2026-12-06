@@ -49,6 +49,32 @@ const CUTS = {
       ['corefps', c.I6 + 2 * CORE_BAR], ['coreorbit', c.I6 + 4 * CORE_BAR], ['corelow', c.I6 + 5 * CORE_BAR], ['coredeath', c.W],
     ],
   },
+  /** About 50 s on HASH BEACH: the landing, the push up the sand and over the bluffs, the core bunker. */
+  beach: {
+    file: 'bitcoin-vs-the-singularity-hash-beach-trailer.mp4',
+    map: 'beach',
+    score: { seconds: 56, drops: [[1, 8.0], [3, 18.6], [5, 29.2], [6, 38.8]] },
+    winBars: 5, endCard: 5.5, captions: false, cardPace: 0.7, waves: 9,
+    url: 'playbvs.xyz', how: 'SOLO OR 4-PLAYER ONLINE CO-OP · PC · CONTROLLER · PHONE',
+    tagQ: 'NEW MAP · HASH BEACH', tagS: 'Operation Genesis Block. Brutal: bring a squad.',
+    edit: (c) => [
+      ['b_sea', 3.9],
+      ['b_craft', c.I1 + 3.0, { label: [1, 'COLD WALLET SHORE', c.I1 + 0.9 - 3.9] }],
+      ['b_flats', c.I1 + 5.9, { label: [2, 'TANK TRAP FLATS'] }],
+      ['b_seawall', c.I1 + 8.2, { label: [3, 'SEED PHRASE SEAWALL'] }],
+      ['b_dunes', c.I3, { label: [4, 'MEMPOOL DUNES'] }],
+      ['b_bluff', c.I3 + 3.6, { label: [5, 'BLUFF NODE'] }],
+      ['b_trench', c.I3 + 6.8, { label: [6, 'TRENCH LEDGER'] }],
+      ['b_pillbox', c.I5, { label: [7, 'PILLBOX RIDGE'] }],
+      ['b_hill', c.I5 + 5.0, { label: [8, 'HALVING HILL'] }],
+      ['b_bunker', c.I6, { label: [9, 'CORE BUNKER'] }],
+      ['b_shield', c.I6 + 1.5 * CORE_BAR], ['b_corefps', c.I6 + 3.5 * CORE_BAR], ['b_orbit', c.W - 1.4], ['b_kill', c.W],
+    ],
+    kickers: (c) => [
+      [0.5, 3.75, 'Operation<br /><em>Genesis Block</em>', ''],
+      [c.s.b_pillbox[0] + 0.15, c.s.b_pillbox[1] - 0.05, 'Brutal.<br />Bring a <em>squad</em>', 'red'],
+    ],
+  },
   /** 50 s: the push north through all ten districts, a Warden, the core. Labels name each district. */
   push: {
     file: 'bitcoin-vs-the-singularity-ten-waves-trailer.mp4',
@@ -105,7 +131,7 @@ const ONLY = arg('shots', '') ? arg('shots').split(',') : null;
 const [W, H] = PREVIEW ? [960, 540] : [1920, 1080];
 const SCORE = CUT.score;
 /** Cinematic (third-person) shots, whose effects sit further back in the mix. */
-const CINE = new Set(['p_open', 'p_mempool', 'p_warden', 'p_shield', 'p_orbit', 'opening', 'core', 'squad', 'sentinel', 'squadfire', 'phase', 'orbit', 'charge', 'shield', 'coreorbit', 'corelow']);
+const CINE = new Set(['b_sea', 'b_dunes', 'b_pillbox', 'b_shield', 'b_orbit', 'p_open', 'p_mempool', 'p_warden', 'p_shield', 'p_orbit', 'opening', 'core', 'squad', 'sentinel', 'squadfire', 'phase', 'orbit', 'charge', 'shield', 'coreorbit', 'corelow']);
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const freePort = () => new Promise((res) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
@@ -153,10 +179,11 @@ async function main() {
       from = end;
     }
     cues.s = Object.fromEntries(shots.map((s) => [s.name, [s.start, s.end]]));
-    cues.labels = shots.filter((s) => s.extra.label).map((s) => [s.start, s.end, ...s.extra.label]);
+    cues.labels = shots.filter((s) => s.extra.label).map((s) => { const [n, name, delay = 0] = s.extra.label; return [s.start + delay, s.end, n, name]; });
     cues.kickers = CUT.kickers ? CUT.kickers(cues) : [];
     if (CUT.url) cues.url = CUT.url;
     if (CUT.how) cues.how = CUT.how;
+    for (const k of ['tagQ', 'tagS', 'waves']) if (CUT[k]) cues[k] = CUT[k];
     fs.writeFileSync(path.join(WORK, 'cues.json'), JSON.stringify(cues, null, 1));
     const director = path.join(__dirname, 'director.js');
 
@@ -172,7 +199,7 @@ async function main() {
         window.cancelAnimationFrame = () => { cb = null; };
         window.__step = (ms) => { stamp += ms; const f = cb; cb = null; if (f) f(stamp); return !!f; };
       });
-      await page.goto(`${base}/?shot=trailer`);
+      await page.goto(`${base}/?shot=trailer${CUT.map ? `&map=${CUT.map}` : ''}`);
       for (let i = 0; i < 2000; i++) {
         const up = await page.evaluate(() => { window.__step(16); return !!(window.__game && window.__game.state === 'playing'); });
         if (up) break;

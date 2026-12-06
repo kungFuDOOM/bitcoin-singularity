@@ -202,6 +202,11 @@
     place(m, spots[i][0], spots[i][1], rnd(0, 6)); m.hp = 0; m.downT = 12 + i * 1.7; m.fall = 1;
   });
 
+  /** The map's last numbered wave (10 in the city, 9 on the beach); one more is the core. */
+  const LAST = () => (g.map?.waves || []).length || 10;
+  /** HASH BEACH's machine-gun nests and barrages, fired on cue. */
+  const assault = () => g.world.assault;
+
   /* ───────────── shots ───────────── */
 
   const SHOTS = {
@@ -1001,7 +1006,7 @@
     p_shield: {
       cine: true, decrypt: 70,
       setup() {
-        G.skipToWave(10); g.queue = []; quiet();
+        G.skipToWave(LAST()); g.queue = []; quiet();
         const c = g.core.pos;
         place(g.player, c.x, c.z + 30);
         squad([[c.x - 3.4, c.z + 14.5], [c.x + 3.8, c.z + 12], [c.x + 1.2, c.z + 16.5]], 0);
@@ -1027,7 +1032,7 @@
     p_corefps: {
       fps: true, decrypt: [70, 62],
       setup() {
-        G.skipToWave(11); g.spawnT = 1e9; quiet();
+        G.skipToWave(LAST() + 1); g.spawnT = 1e9; quiet();
         const c = g.core.pos;
         g.core.shieldPower = 0;
         place(g.player, c.x - 11.5, c.z + 3.5); face(c.x, 4.7, c.z);
@@ -1044,7 +1049,7 @@
     p_orbit: {
       cine: true, decrypt: 56,
       setup() {
-        G.skipToWave(11); g.spawnT = 1e9; quiet();
+        G.skipToWave(LAST() + 1); g.spawnT = 1e9; quiet();
         const c = g.core.pos;
         g.core.shieldPower = 0; g.core.hp = g.core.maxHp * 0.25;
         place(g.player, c.x, c.z + 18);
@@ -1072,11 +1077,309 @@
     p_kill: {
       fps: true, decrypt: 45,
       setup() {
-        G.skipToWave(11); g.spawnT = 1e9; quiet();
+        G.skipToWave(LAST() + 1); g.spawnT = 1e9; quiet();
         const c = g.core.pos;
         g.core.shieldPower = 0; g.core.hp = g.core.maxHp * 0.08;
         place(g.player, c.x + 7.5, c.z + 11); face(c.x, 4.7, c.z);
         squad([[c.x + 4, c.z + 12.5], [c.x + 10.5, c.z + 8], [c.x + 9.5, c.z + 13.5]]);
+        g.setOvercharge(true);
+        return 0;
+      },
+      command(t, dt) {
+        if (g.core.alive) return aim(dt, { core: true, rate: 6, cone: 0.1 });
+        const p = g.player;
+        p.pitch = damp(p.pitch, 0.4, 1.4, dt);
+        return { forward: -0.3 };
+      },
+      before(t) { if (t >= 1.3 && g.core.alive) { g.core.hp = 0; g.winSequence(); } },
+    },
+
+    /* ───── beach cut: HASH BEACH, Operation Genesis Block ───── */
+
+    /** From the sea: the landing craft run in on a burning beach under the bluffs. */
+    b_sea: {
+      cine: true, decrypt: 10,
+      setup() {
+        G.skipToWave(1); g.queue = []; quiet();
+        g.phase = 'intermission'; g.timer = 1e9; g.wave = 0;
+        const st = g.map.start;
+        place(g.player, st.x, st.z);
+        squad(st.squad, 0);
+        holdSquad();
+        return 0.5;
+      },
+      before(t) {
+        if (Math.floor(t / 0.75) !== Math.floor((t - DT) / 0.75)) {
+          const at = new V3(rnd(-30, 30), 0.3, rnd(14, 34));
+          g.fx.explosion(at, rnd(1.0, 1.7));
+          g.audio.play('explosion', at, 0.6);
+        }
+      },
+      camera(t, k) { const e = ease(k); lookFrom(mix3([3.5, 2.3, 59.5], [2.0, 2.6, 55.0], e), mix3([0, 3.5, 20], [0, 3.2, 14], e), 46, 0.025 * Math.sin(t * 1.3)); },
+    },
+
+    /** In the craft: ramp up, shells landing, then RAMPS DOWN and off into the surf. */
+    b_craft: {
+      fps: true, decrypt: 12, hudFrom: 'I1',
+      setup() {
+        G.skipToWave(1); g.queue = []; quiet();
+        g.phase = 'intermission'; g.timer = 1e9; g.wave = 0;
+        g.removePickups(() => true);
+        const st = g.map.start;
+        place(g.player, st.x, st.z + 0.6); g.player.yaw = 0.05; g.player.pitch = 0.04;
+        squad([[-2.6, 44.6], [2.6, 46.2], [2.7, 43.6]], 0);
+        this.pack = [[-4, 24], [5, 21.5], [0.5, 17.5], [-9, 19.5], [8.5, 26], [-2, 13, 'sentinel', 2000]];
+        return 0.3;
+      },
+      before(t) {
+        if (t < cue('I1') && Math.floor(t / 0.9) !== Math.floor((t - DT) / 0.9)) {
+          const at = new V3(rnd(-10, 10), 0.3, rnd(30, 37));
+          g.fx.explosion(at, rnd(1.2, 1.8));
+          g.audio.play('explosion', at, 0.8);
+          g.player.shake = Math.min(1, g.player.shake + 0.35);
+        }
+        if (t >= cue('I1') && !this.landed) {
+          this.landed = true;
+          g.startWave(1); g.queue = [];
+          pack(this.pack);
+        }
+      },
+      command(t, dt) {
+        const i1 = cue('I1');
+        if (t < i1) { turnTo(dt, 0.05 + Math.sin(t * 0.9) * 0.18, 0.04 + Math.sin(t * 1.7) * 0.03, 3); return { crouch: true }; }
+        if (t < i1 + 0.6) { turnTo(dt, 0, 0.02, 5); return {}; }
+        if (t < i1 + 2.1) return { forward: 1, sprint: true };
+        return { ...humanAim(dt, { react: [0.18, 0.28] }), forward: 0.35, strafe: adad(t, 2.4) * 0.7 };
+      },
+    },
+
+    /** Tank Trap Flats: a machine-gun lane comes down, sidestep it, return fire. */
+    b_flats: {
+      fps: true, decrypt: 18,
+      setup() {
+        G.skipToWave(2); g.queue = []; quiet();
+        place(g.player, -14, 8); face(-14, 1.6, -10);
+        squad([[-18, 11], [-10, 11.5], [-14.5, 13.5]], 0);
+        pack([[-18, -10], [-10, -12], [-14, -16, 'sentinel', 2000], [-6, -8], [-22, -6]]);
+        return 0.2;
+      },
+      before(t) { if (tap(t, 0.1)) assault().volley(g, 1); },
+      command(t, dt) {
+        if (t < 1.1) return { ...humanAim(dt, { fire: false }), strafe: 1, sprint: false, forward: 0.2 };
+        return { ...humanAim(dt, { react: [0.12, 0.2] }), strafe: adad(t, 2.6, 0.8) * 0.8, forward: 0.2, jump: tap(t, 1.6) };
+      },
+    },
+
+    /** Seed Phrase Seawall: Phase Drones blinking along the top of the wall. */
+    b_seawall: {
+      fps: true, decrypt: 24,
+      setup() {
+        G.skipToWave(3); g.queue = []; quiet();
+        place(g.player, 10, -26); face(10, 2, -42);
+        squad([[6, -23], [14, -23.5], [10.5, -21]], 0);
+        this.d = [[6, -42], [12, -44], [16, -41], [9, -47]].map(([x, z]) => spawn('phase', x, z, { hp: 200 }));
+        this.d.forEach((d) => { d.phaseT = 99; });
+        spawn('grunt', 3, -45); spawn('grunt', 18, -46);
+        return 0.1;
+      },
+      before(t) {
+        if (Math.floor(t / 0.6) !== Math.floor((t - DT) / 0.6)) {
+          const free = this.d.filter((d) => d.alive && d !== ha.target);
+          if (free.length) free[Math.floor(Math.random() * free.length)].phaseJump(g);
+        }
+      },
+      command(t, dt) { return { ...humanAim(dt, { k: 125, react: [0.12, 0.2] }), strafe: adad(t, 2.2) * 0.6 }; },
+    },
+
+    /** Mempool Dunes: the squad pushes up the sand as a barrage walks in on them. */
+    b_dunes: {
+      cine: true, decrypt: 30,
+      setup() {
+        G.skipToWave(4); g.queue = []; quiet();
+        place(g.player, -15.2, -60.8); // beside the camera, so the ambient shellfire stays off it
+        squad([[-11, -66], [-5, -67], [-8.5, -63.5]], 0);
+        holdSquad();
+        pack([[-12, -82], [-4, -84], [-8, -88, 'sentinel', 2000], [-15, -86], [0, -80]]);
+        return 0.6;
+      },
+      before(t) {
+        if (tap(t, 0.15)) assault().shell(g, -17, -88, 1.0);
+        if (tap(t, 0.6)) assault().shell(g, 1, -90, 1.0);
+        if (tap(t, 1.2)) assault().shell(g, -9, -95, 0.9);
+      },
+      camera(t, k) { const e = ease(k); lookFrom(mix3([-16, 2.1, -59.8], [-15.3, 2.5, -61.0], e), [-7.5, 1.2, -77], 46, 0.03); },
+    },
+
+    /** WAVE 5 at Bluff Node: up the slope into the guns. */
+    b_bluff: {
+      fps: true, decrypt: 40,
+      setup() {
+        G.skipToWave(5); g.queue = []; quiet();
+        g.phase = 'intermission'; g.wave = 4;
+        place(g.player, 12, -88); face(12, 1.6, -106);
+        squad([[8, -85.5], [16, -85], [12.5, -83]], 0);
+        pack([[8, -104], [16, -106], [12, -110, 'sentinel', 2000], [4, -108, 'phase'], [20, -102]]);
+        return 0;
+      },
+      begin() { g.startWave(5); g.queue = []; },
+      before(t) { if (tap(t, 1.4)) assault().volley(g, 1); },
+      command(t, dt) {
+        const a = humanAim(dt, { k: 120, react: [0.2, 0.3] });
+        return { ...a, forward: 0.45, strafe: adad(t, 2.3) * 0.7, jump: tap(t, 2.2) };
+      },
+    },
+
+    /** Trench Ledger: a sprint and a slide into the trench line, firing from the floor. */
+    b_trench: {
+      fps: true, decrypt: 46,
+      setup() {
+        G.skipToWave(6); g.queue = []; quiet();
+        place(g.player, -4, -114); g.player.yaw = 0; g.player.pitch = 0;
+        squad([[-8, -111], [0, -110.5], [-4.5, -108.5]], 0);
+        pack([[-8, -132], [0, -134], [-4, -138, 'phase'], [-12, -130], [4, -129]]);
+        return 0;
+      },
+      command(t, dt) {
+        if (t < 0.9) return { forward: 1, sprint: true, crouchPressed: tap(t, 0.6), crouch: t > 0.6 };
+        return { ...humanAim(dt, { react: [0.1, 0.18] }), crouch: t < 1.5, strafe: t > 1.5 ? adad(t, 2.6, 1.1) : 0, forward: 0.15 };
+      },
+    },
+
+    /** Pillbox Ridge: pinned behind the sandbags, machine-gun fire raking the ground. */
+    b_pillbox: {
+      cine: true, decrypt: 52,
+      setup() {
+        G.skipToWave(7); g.queue = []; quiet();
+        place(g.player, 14, -139);
+        squad([[11.5, -143], [16.5, -143.5], [14, -141]], 0);
+        holdSquad();
+        pack([[10, -158], [18, -160], [14, -164, 'sentinel', 2000], [22, -156]]);
+        return 0.6;
+      },
+      before(t) {
+        if (tap(t, 0.1)) assault().volley(g, 2);
+        if (tap(t, 1.6)) assault().volley(g, 2);
+        if (tap(t, 0.9)) assault().shell(g, 20.5, -146, 1.0);
+      },
+      camera(t, k) { const e = ease(k); lookFrom(mix3([21.5, 0.55, -138.5], [20.5, 0.65, -139.6], e), [13.5, 1.3, -147], 46, 0.03); },
+    },
+
+    /** WAVE 8 on Halving Hill: the Warden on the crest. */
+    b_hill: {
+      fps: true, decrypt: [60, 56], floor: 32, start: 92, dmg: 0.9,
+      setup() {
+        G.skipToWave(8); g.queue = []; quiet();
+        g.phase = 'intermission'; g.wave = 7;
+        place(g.player, -9.5, -165); face(-10, 2.5, -183);
+        squad([[-15, -161], [-4.5, -160.5], [-12.5, -158.5]], 0);
+        this.w = spawn('elite', -10, -183, { hp: 3200, yaw: Math.PI });
+        this.w.T = { ...this.w.T, speed: 1.0 };
+        spawn('grunt', -15, -180); spawn('phase', -4, -178); spawn('grunt', -6.5, -186);
+        return 0;
+      },
+      begin() { g.startWave(8); g.queue = []; },
+      before(t) {
+        if (tap(t, 1.2)) assault().shell(g, -3.5, -167, 1.0);
+        if (t > 4.2 && this.w.alive) this.w.hp = Math.min(this.w.hp, 40);
+      },
+      command(t, dt) {
+        const w = this.w;
+        const a = humanAim(dt, { k: 120, react: [0.12, 0.2], cone: 0.09, pick: () => (w.alive ? [w] : g.enemies) });
+        return { ...a, strafe: adad(t, 2.5) * 0.8, forward: 0.2, jump: tap(t, 1.9) };
+      },
+    },
+
+    /** WAVE 9: storm the Core Bunker. */
+    b_bunker: {
+      fps: true, decrypt: 64,
+      setup() {
+        G.skipToWave(9); g.queue = []; quiet();
+        g.phase = 'intermission'; g.wave = 8;
+        place(g.player, 0.3, -189); g.player.yaw = 0; g.player.pitch = 0.05;
+        squad([[-3.5, -186.5], [3.5, -186], [0.5, -184]], 0);
+        pack([[-4, -211], [4, -213], [0.5, -217, 'sentinel', 2000], [-6.5, -215, 'phase']]);
+        return 0;
+      },
+      begin() { g.startWave(9); g.queue = []; },
+      command(t, dt) {
+        if (t < 1.4) { turnTo(dt, 0, 0.06, 4); return { forward: 1, sprint: true }; }
+        return { ...humanAim(dt, { react: [0.15, 0.25] }), forward: 0.35, strafe: adad(t, 2.4) * 0.8 };
+      },
+    },
+
+    /** The core fight on the beach, seen from the bunker side looking back down towards the sea. */
+    b_shield: {
+      cine: true, decrypt: 70,
+      setup() {
+        G.skipToWave(LAST()); g.queue = []; quiet();
+        const c = g.core.pos;
+        place(g.player, c.x, c.z - 16);
+        squad([[c.x - 3.4, c.z - 12.5], [c.x + 3.8, c.z - 11], [c.x + 1.2, c.z - 14.5]], Math.PI);
+        holdSquad();
+        g.teammates.forEach((m) => { m.findTarget = () => null; });
+        return 0.4;
+      },
+      before(t) {
+        if (tap(t, 0.5)) {
+          g.startCorePhase(); g.spawnT = 1e9;
+          g.fx.explosion(g.core.aimPoint, 3.2);
+          g.teammates.forEach((m) => { delete m.findTarget; });
+        }
+      },
+      camera(t, k) {
+        const c = g.core.pos, e = ease(k);
+        lookFrom(mix3([c.x + 9.5, 1.1, c.z - 14.5], [c.x + 7.6, 1.5, c.z - 11.8], e), [c.x, 4.6, c.z], 52, -0.02);
+      },
+    },
+    b_corefps: {
+      fps: true, decrypt: [70, 62],
+      setup() {
+        G.skipToWave(LAST() + 1); g.spawnT = 1e9; quiet();
+        const c = g.core.pos;
+        g.core.shieldPower = 0;
+        place(g.player, c.x + 11, c.z - 5); face(c.x, 4.7, c.z);
+        squad([[c.x + 13.5, c.z - 1], [c.x + 13, c.z - 8.5], [c.x + 15.5, c.z - 4.5]], Math.PI / 2);
+        spawn('grunt', c.x - 6, c.z + 10); spawn('phase', c.x - 7, c.z - 6); spawn('grunt', c.x + 3, c.z + 12);
+        g.setOvercharge(true);
+        return 0;
+      },
+      command(t, dt) { return { ...aim(dt, { core: true, rate: 6, cone: 0.1 }), strafe: adad(t, 1.6) * 0.6 }; },
+      after() { g.core.hp = Math.max(g.core.hp, g.core.maxHp * 0.3); },
+    },
+    b_orbit: {
+      cine: true, decrypt: 56,
+      setup() {
+        G.skipToWave(LAST() + 1); g.spawnT = 1e9; quiet();
+        const c = g.core.pos;
+        g.core.shieldPower = 0; g.core.hp = g.core.maxHp * 0.25;
+        place(g.player, c.x, c.z - 18);
+        squad([[c.x - 6, c.z - 9.5], [c.x + 7, c.z - 8], [c.x + 2.5, c.z - 12.5]], Math.PI);
+        holdSquad();
+        spawn('grunt', c.x - 9, c.z + 6); spawn('phase', c.x + 8, c.z + 7); spawn('grunt', c.x + 10, c.z - 3);
+        return 1.2;
+      },
+      before(t) {
+        if (Math.floor(t / 0.8) !== Math.floor((t - DT) / 0.8)) {
+          const a = Math.random() * Math.PI * 2;
+          const at = g.core.aimPoint.clone().add(new V3(Math.cos(a) * 2.2, Math.random() * 2 - 1, Math.sin(a) * 2.2));
+          g.fx.explosion(at, 0.9 + Math.random() * 0.6);
+          g.audio.play('explosion', at, 0.7);
+        }
+      },
+      after() { g.core.hp = Math.max(g.core.hp, g.core.maxHp * 0.12); },
+      camera(t, k) {
+        const c = g.core.pos, a = lerp(-1.0, -2.3, ease(k)), r = lerp(13.5, 11.5, k);
+        lookFrom([c.x + Math.cos(a) * r, lerp(1.6, 4.0, k), c.z + Math.sin(a) * r], [c.x, 4.2, c.z], 50);
+      },
+    },
+    b_kill: {
+      fps: true, decrypt: 45,
+      setup() {
+        G.skipToWave(LAST() + 1); g.spawnT = 1e9; quiet();
+        const c = g.core.pos;
+        g.core.shieldPower = 0; g.core.hp = g.core.maxHp * 0.08;
+        place(g.player, c.x - 7.5, c.z - 11); face(c.x, 4.7, c.z);
+        squad([[c.x - 4, c.z - 12.5], [c.x - 10.5, c.z - 8], [c.x - 9.5, c.z - 13.5]], Math.PI);
         g.setOvercharge(true);
         return 0;
       },
@@ -1139,6 +1442,7 @@
       if (shot && shot.fps && !shot.noTopUp && g.player.ammo < 6 && !g.player.reloading) g.player.ammo = g.player.magSize;
       update(dt, cmd);
       if (shot && shot.after) shot.after(t, dt);
+      if (shot && shot.hudFrom && t >= cue(shot.hudFrom)) document.getElementById('hud').style.visibility = 'visible';
       if (shot && shot.floor !== undefined) g.player.hp = Math.max(g.player.hp, shot.floor);
       if (shot) {
         const d = shot.decrypt ?? 30;
@@ -1178,7 +1482,7 @@
       if (shot.floor !== undefined) { g.player.god = false; if (shot.start) g.player.hp = shot.start; }
       // in first person the squad holds its marks, so nobody wanders across the line of fire
       if (shot.fps) holdSquad();
-      document.getElementById('hud').style.visibility = shot.cine ? 'hidden' : 'visible';
+      document.getElementById('hud').style.visibility = shot.cine || shot.hudFrom ? 'hidden' : 'visible';
       g.viewmodel.scene.visible = !shot.cine;
       const n = Math.max(1, Math.round(warm * FPS));
       for (let i = 0; i < n; i++) { t = (i - n) * DT; k = 0; advance(); }
