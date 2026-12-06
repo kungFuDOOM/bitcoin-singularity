@@ -184,16 +184,31 @@ export function makeMaterials() {
 
 /** Rippled, pebbly sand for the beach. Made when that map is, and freed with it. */
 export function sandSurface() {
-  return surface(512, 707, '#a8977a', (ctx, rng, s) => {
-    speckle(ctx, rng, s, 5200, ['#8b7b62', '#bfae90', '#7d6f5a', '#cdbfa2'], 0.5, 1.8);
-    speckle(ctx, rng, s, 120, ['#5f574b', '#d8ccb2', '#6e5f4c'], 1.6, 4);
-    ctx.strokeStyle = 'rgba(92,78,58,.2)'; ctx.lineWidth = 4;
-    for (let y = 8; y < s; y += 32) {
+  return surface(1024, 707, '#a09a8b', (ctx, rng, s) => {
+    speckle(ctx, rng, s, 21000, ['#837d70', '#b6b0a0', '#767166', '#c6c1b2'], 0.6, 2);
+    speckle(ctx, rng, s, 420, ['#5a5750', '#d2cdbd', '#665f53', '#aea998'], 1.6, 4.5);
+    // wind ripples: long, slightly wandering crests, each a pale lip over a dark lee
+    for (let y = 10; y < s; y += 30) {
+      const phase = rng() * 6, amp = 4 + rng() * 5, wob = 2 + rng() * 2;
+      ctx.lineWidth = 3 + rng() * 3;
+      ctx.strokeStyle = 'rgba(78,72,62,.3)';
       ctx.beginPath();
-      for (let x = 0; x <= s; x += 16) ctx.lineTo(x, y + Math.sin((x / s) * TAU * 3 + y) * 5);
+      for (let x = 0; x <= s; x += 12) ctx.lineTo(x, y + Math.sin((x / s) * TAU * wob + phase) * amp);
+      ctx.stroke();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(226,220,200,.22)';
+      ctx.beginPath();
+      for (let x = 0; x <= s; x += 12) ctx.lineTo(x, y - 3 + Math.sin((x / s) * TAU * wob + phase) * amp);
       ctx.stroke();
     }
-  }, { contrast: 0.3, grain: 30, stain: [96, 82, 62] });
+    // shell grit and the odd pebble, with a shadow on one side
+    for (let i = 0; i < 90; i++) {
+      const x = rng() * s, y = rng() * s, r = 1.5 + rng() * 3.5;
+      ctx.fillStyle = 'rgba(40,32,22,.28)'; ctx.beginPath(); ctx.ellipse(x + 1.5, y + 1.5, r * 1.1, r * 0.8, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = ['#7c7466', '#b7aa90', '#92877a', '#d6ccb5'][(rng() * 4) | 0];
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.75, rng() * 3, 0, TAU); ctx.fill();
+    }
+  }, { contrast: 0.3, grain: 30, stain: [88, 82, 70] });
 }
 
 /** Smooth tiling noise used as a mask by surface shaders. */

@@ -370,6 +370,105 @@ for (const [w, h, suffix] of SIZES) {
   await page.screenshot(join(OUT, `overview-${suffix}.png`));
 }
 
+// health: nothing goes NaN, the pools empty after a wave, restarts do not grow the renderer's memory
+await page.size(1280, 720);
+await page.open(`?autostart=1&map=${MAP}`);
+const health = await page.evaluate(`(() => {
+  const g = window.__game, G = g.raw, fin = Number.isFinite;
+  const scan = () => {
+    const bad = [];
+    for (const a of [G.player, ...G.teammates, ...G.enemies]) if (![a.pos.x, a.pos.y, a.pos.z, a.hp].every(fin)) bad.push(['actor', a.name || a.kind]);
+    G.scene.traverse((o) => {
+      if (!o.isMesh && !o.isPoints) return;
+      if (!o.matrixWorld.elements.every(fin)) bad.push(['matrix', o.type]);
+      const bs = o.geometry?.boundingSphere;
+      if (bs && !(fin(bs.radius) && fin(bs.center.x) && fin(bs.center.y) && fin(bs.center.z))) bad.push(['bounding sphere', o.type]);
+      if (o.isInstancedMesh && o.visible) { const a = o.instanceMatrix.array; for (let i = 0; i < o.count * 16; i++) if (!fin(a[i])) { bad.push(['instance', o.type, i >> 4]); break; } }
+    });
+    return bad;
+  };
+  const nan = [];
+  for (const w of [1, 4, 9, G.waveCount + 1]) { g.skipToWave(w); g.godMode(true); g.tick(1 / 30, 150); g.pipeline.render(1, true); nan.push(...scan().map((b) => [w, ...b])); }
+  // a wave fought and won, then a quiet spell: every pooled thing has to come home
+  g.skipToWave(6); g.godMode(true); g.tick(1 / 30, 200);
+  for (const e of [...G.enemies]) G.damageEnemy(e, 1e9, { point: e.center(), dir: g.player.forward(), source: g.player });
+  G.queue = []; G.spawnT = 1e9; G.phase = 'intermission'; G.timer = 9999;
+  g.tick(1 / 20, 400);
+  const A = G.world.assault;
+  const left = {
+    enemies: G.enemies.length, corpses: G.corpses.length, bolts: G.bolts.length, wreckage: g.wreckage.pieces,
+    tracers: G.fx.tracers.filter((t) => t.life > 0).length, chunks: G.fx.chunks.filter((c) => c.m.visible).length,
+    lanes: A ? A.lanes.filter((l) => l.on).length : 0, shells: A ? A.shells.filter((q) => q.on).length : 0, queued: A ? A.queued.length : 0,
+  };
+  // restarts with squad mates going down (each limb variant built once, so one round to warm up)
+  const mem = () => { g.pipeline.render(1, true); const m = g.perf().memory; return [m.geometries, m.textures]; };
+  // every kind of machine is on show and shot to pieces in each round, so none is first built (or first uploaded) in the later ones
+  const kinds = ['grunt', 'grunt+', 'sentinel', 'sentinel+', 'elite', 'phase'];
+  const round = () => {
+    G.reset(); G.state = 'playing'; g.godMode(true); g.skipToWave(7);
+    for (const k of kinds) { const e = G.spawnEnemy(k, G.player.pos.clone().set(G.player.pos.x + 2, 0, G.player.pos.z - 8)); e.spawnT = 0; e.sync(0); }
+    g.tick(1 / 30, 60); g.pipeline.render(1, true);
+    for (const t of G.teammates) { t.model.forceLoss = 'armL'; t.hp = 0; t.downT = 40; }
+    for (const e of [...G.enemies]) G.damageEnemy(e, 1e9, { point: e.center(), dir: g.player.forward(), source: g.player });
+    g.tick(1 / 30, 60); g.pipeline.render(1, true);
+    G.reset();
+  };
+  // limb variants and squad kits are built on first use and which come up is chance, so the count climbs in steps and then
+  // stays flat: warm up well, then a leak (growing every round) shows over many more rounds as far more than one step
+  for (let i = 0; i < 4; i++) round();
+  const before = mem();
+  for (let i = 0; i < 8; i++) round();
+  return { nan, left, before, after: mem() };
+})()`);
+console.log('health', JSON.stringify(health));
+if (health.nan.length) failures.push(`NaN in the scene: ${JSON.stringify(health.nan.slice(0, 6))}`);
+if (Object.values(health.left).some((v) => v)) failures.push(`pools not drained after a wave: ${JSON.stringify(health.left)}`);
+if (health.after[0] - health.before[0] > 45 || health.after[1] - health.before[1] > 2) failures.push(`restarts grow renderer memory: ${health.before} -> ${health.after}`);
+
+// the heads-up display holds together at both sizes with everything on at once
+for (const [w, h] of [[1280, 720], [844, 390]]) {
+  await page.size(w, h);
+  await page.open(`?autostart=1&map=${MAP}${w < 1000 ? '&touch=1' : ''}`);
+  await page.size(w, h);
+  const hud = await page.evaluate(`(() => {
+    const g = window.__game, G = g.raw, hud = G.hud;
+    g.godMode(true); g.skipToWave(3); g.tick(1 / 30, 20);
+    hud.objective('HOLD SEED PHRASE SEAWALL — 12 machines remaining');
+    hud.banner('WAVE 3', 'SEED PHRASE SEAWALL');
+    hud.danger('mg');
+    hud.kill('You', 'Warden'); hud.kill('You', 'Sentinel'); hud.kill('LASER EYES', 'Grunt');
+    hud.toast('LASER EYES', 'Contact!'); hud.toast('OTTO', 'Taking fire!');
+    const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+    const pick = { minimap: document.getElementById('minimap'), mission: document.getElementById('mission'), compass: document.getElementById('compass'), decrypt: document.getElementById('decrypt'),
+      tally: document.getElementById('tally'), feed: document.getElementById('feed'), danger: document.getElementById('danger'), health: document.getElementById('health'), ammo: document.getElementById('ammo'), toasts: document.getElementById('toasts') };
+    const box = {};
+    for (const [k, e] of Object.entries(pick)) { const r = e.getBoundingClientRect(); if (r.width && r.height && getComputedStyle(e).display !== 'none') box[k] = [r.left, r.top, r.right, r.bottom]; }
+    for (const [k, sel] of [['banner-title', '#banner h2'], ['banner-sub', '#banner p']]) { const r = text(document.querySelector(sel)); if (r.width) box[k] = [r.left, r.top, r.right, r.bottom]; }
+    return box;
+  })()`);
+  const names = Object.keys(hud), clash = [];
+  const hit = (a, b) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 1 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 1;
+  names.forEach((n, i) => {
+    const a = hud[n];
+    if (a[0] < -1 || a[1] < -1 || a[2] > w + 1 || a[3] > h + 1) clash.push(['outside', n]);
+    for (const m of names.slice(i + 1)) if (hit(a, hud[m]) && !(n === 'banner-title' && m === 'banner-sub')) clash.push([n, m]);
+  });
+  console.log(`hud ${w}x${h}`, clash.length ? JSON.stringify(clash) : 'clear');
+  // the banner and the toasts may share a corner on a phone: they come and go; the warning must never sit on the banner or the crosshair
+  const serious = clash.filter(([a, b]) => ['outside', 'danger'].includes(a) || b === 'danger' || (a.startsWith('banner') && ['mission', 'minimap', 'compass', 'decrypt', 'tally'].includes(b)));
+  if (serious.length) failures.push(`hud ${w}x${h}: ${JSON.stringify(serious)}`);
+}
+await page.size(1280, 720);
+
+// the map choice: remembered between visits, and a ?map= link only overrides it for that visit
+const persisted = await page.evaluate("localStorage.setItem('bvs_map', 'beach'), true");
+await page.open('?shot=title');
+const remembered = await page.evaluate('window.__game.map');
+await page.open('?shot=title&map=city');
+const overridden = await page.evaluate('[window.__game.map, localStorage.getItem("bvs_map")]');
+await page.evaluate("localStorage.removeItem('bvs_map')");
+if (!persisted || remembered !== 'beach' || overridden[0] !== 'city' || overridden[1] !== 'beach') failures.push(`map persistence: remembered ${remembered}, override ${JSON.stringify(overridden)}`);
+
 // the title screen's map picker, on a desktop and a phone held sideways
 for (const [w, h, suffix, extra] of [[1280, 720, '1280', ''], [844, 390, '844', '&touch=1']]) {
   await page.size(w, h);
@@ -418,6 +517,8 @@ for (const [a, b] of [[2, 4], [3, 5]]) {
 }
 
 console.log('console errors:', page.errors.length ? page.errors : 'none');
+const warned = page.warnings.filter((w) => !/KHR_parallel_shader_compile/.test(w));
+if (warned.length) console.log('console warnings:', warned);
 console.log(failures.length ? failures.join('\n') : 'all checks passed', `\nscreenshots: ${OUT}`);
 await page.close();
 process.exitCode = failures.length || page.errors.length ? 1 : 0;

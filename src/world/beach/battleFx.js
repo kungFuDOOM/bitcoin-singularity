@@ -13,6 +13,8 @@ const SPEED = 85, STREAK = 2.8;
 const COLUMNS = [[-68, 6, -30], [70, 15, -150], [-58, 14, -196], [26, 1, 94], [-52, 1, 68], [62, 12, -96], [-12, 24, -266], [-54, 12, 4], [55, 12, -36], [-23, 1, 55], [24, 1, 54], [-55, 13, -78], [53, 12, 24]];
 const _up = new THREE.Vector3(0, 1, 0), _forward = new THREE.Vector3(), _to = new THREE.Vector3(), _at = new THREE.Vector3();
 const _z = new THREE.Vector3(0, 0, 1);
+/** Which way the dawn lies on the ground plane (see sky.js). */
+const DAWN = new THREE.Vector3(0.42, 0, -0.9).normalize();
 const _dummy = new THREE.Object3D();
 const _gone = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -43,7 +45,7 @@ export class BattleFx {
     this.craterAt = 0;
     parent.add(this.tracers, this.craters);
 
-    this.shellT = 1.5; this.smokeT = 0; this.column = 0; this.sparkT = 0;
+    this.shellT = 1.5; this.smokeT = 0; this.column = 0; this.sparkT = 0; this.shaftT = 0.5;
   }
 
   update(dt, camera, fx, audio, game) {
@@ -63,12 +65,30 @@ export class BattleFx {
         fx.smoke.emit({ x: x + rand(-1, 1), y, z: z + rand(-1, 1), vx: rand(0.8, 1.8), vy: rand(1.8, 2.8), vz: rand(-0.3, 0.3), life: rand(8, 11), s0: 3, s1: rand(9, 13), a: 0.55, fadeIn: 0.12, spin: rand(-0.2, 0.2), r: 0.085, g: 0.085, b: 0.095 });
       }
     }
+    this.shaftT -= dt;
+    if (this.shaftT <= 0) {
+      this.shaftT = rand(0.8, 1.5) / Math.max(0.3, this.level);
+      if (this.level > 0.5) this.shaft(camera, fx);
+    }
     this.sparkT -= dt;
     if (this.sparkT <= 0) {
       this.sparkT = rand(0.15, 0.5) / Math.max(0.3, this.level);
       const s = this.stumps[(Math.random() * this.stumps.length) | 0];
       if (s && s.distanceToSquared(eye) < 22 * 22) fx.sparks(s, _up, [4, 2.2, 0.7], 3, 1.5, 0.035);
     }
+  }
+
+  /** A slow shaft of the dawn light through the smoke ahead: a tall, soft, warm streak (only when looking towards the sun, and not on the cheaper tiers). */
+  shaft(camera, fx) {
+    camera.getWorldDirection(_forward);
+    _forward.y = 0;
+    if (_forward.normalize().dot(DAWN) < 0.2) return;
+    const ahead = rand(34, 95), side = rand(-0.55, 0.55) * ahead;
+    const s = rand(1.6, 3.2);
+    fx.glow.emit({
+      x: camera.position.x + _forward.x * ahead - _forward.z * side, y: rand(5, 15), z: camera.position.z + _forward.z * ahead + _forward.x * side,
+      vx: rand(0.2, 0.6), life: rand(6, 10), s0: s, s1: s * 1.35, asp: rand(8, 15), rot: rand(-0.34, -0.12), fadeIn: 0.3, a: rand(0.05, 0.085), r: 1.5, g: 0.98, b: 0.58,
+    });
   }
 
   /** Bursts from whichever slits are near enough to matter. */

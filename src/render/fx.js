@@ -43,7 +43,7 @@ function upload(attribute, count) {
 
 /** Pooled camera-facing particles drawn in a single instanced call. */
 class Particles {
-  constructor(max, texture, additive, cells = 1) {
+  constructor(max, texture, additive, cells = 1, stretch = false) {
     this.max = max;
     this.list = [];
     this.spare = []; // dead particles, reused
@@ -52,22 +52,30 @@ class Particles {
     g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv);
     const attr = (n) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n).setUsage(THREE.DynamicDrawUsage);
     this.aPos = attr(3); this.aCol = attr(4); this.aDat = attr(3);
+    this.stretch = stretch;
+    if (stretch) { this.aAsp = attr(1); g.setAttribute('iAsp', this.aAsp); }
     g.setAttribute('iPos', this.aPos); g.setAttribute('iCol', this.aCol); g.setAttribute('iDat', this.aDat);
     g.instanceCount = 0;
     const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: texture }, fogColor: { value: FOG_COLOR }, cells: { value: cells } },
+      uniforms: { map: { value: texture }, fogColor: { value: FOG_COLOR }, cells: { value: cells }, lightAmt: { value: 0 }, dawn: { value: new THREE.Vector3(0.42, 0.13, -0.9).normalize() } },
       transparent: true, depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       vertexShader: `
-        attribute vec3 iPos; attribute vec4 iCol; attribute vec3 iDat; uniform float cells;
+        attribute vec3 iPos; attribute vec4 iCol; attribute vec3 iDat; uniform float cells;${stretch ? ' attribute float iAsp;' : ''}
+        ${additive ? '' : 'uniform float lightAmt; uniform vec3 dawn;'}
         varying vec2 vUv; varying vec4 vCol; varying float vFog;
         void main(){
           vUv = (uv + vec2(mod(iDat.z, cells), cells - 1.0 - floor(iDat.z / cells))) / cells; vCol = iCol;
           vec4 mv = viewMatrix * vec4(iPos, 1.0);
           float c = cos(iDat.y), s = sin(iDat.y);
-          mv.xy += mat2(c, s, -s, c) * position.xy * iDat.x;
+          mv.xy += mat2(c, s, -s, c) * position.xy * vec2(iDat.x, iDat.x * ${stretch ? 'iAsp' : '1.0'});
           float d = -mv.z * 0.012; vFog = 1.0 - exp(-d*d);
           vCol.a *= smoothstep(0.3, 0.3 + iDat.x * 0.7, -mv.z);
+          ${additive ? '' : `if (lightAmt > 0.0) {
+            // smoke between the eye and the low dawn glows at its edges, and its crown catches the sky
+            float f = pow(max(dot(normalize(iPos - cameraPosition), dawn), 0.0), 2.0);
+            vCol.rgb += lightAmt * (vec3(1.0, 0.6, 0.34) * f * 0.42 + vec3(0.46, 0.52, 0.6) * smoothstep(0.5, 16.0, iPos.y) * 0.1);
+          }`}
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
@@ -95,7 +103,7 @@ class Particles {
     q.life = p.life ?? 1; q.age = p.age ?? 0;
     q.s0 = p.s0 ?? 1; q.s1 = p.s1 ?? 1; q.a = p.a ?? 1; q.fadeIn = p.fadeIn ?? 0.05;
     q.r = p.r ?? 1; q.g = p.g ?? 1; q.b = p.b ?? 1;
-    q.rot = p.rot ?? rot; q.spin = p.spin ?? 0; q.grav = p.grav ?? 0; q.drag = p.drag ?? 0; q.cell = p.cell ?? 0;
+    q.asp = p.asp ?? 1; q.rot = p.rot ?? rot; q.spin = p.spin ?? 0; q.grav = p.grav ?? 0; q.drag = p.drag ?? 0; q.cell = p.cell ?? 0;
     this.list.push(q);
   }
 
@@ -117,12 +125,14 @@ class Particles {
       this.aPos.setXYZ(n, p.x, p.y, p.z);
       this.aCol.setXYZW(n, p.r, p.g, p.b, alpha);
       this.aDat.setXYZ(n, p.s0 + (p.s1 - p.s0) * t, p.rot, p.cell);
+      if (this.stretch) this.aAsp.setX(n, p.asp);
       L[n++] = p;
     }
     L.length = n;
     this.mesh.geometry.instanceCount = n;
     if (!n) return; // nothing to upload, and an empty range would upload the lot
     upload(this.aPos, n); upload(this.aCol, n); upload(this.aDat, n);
+    if (this.stretch) upload(this.aAsp, n);
   }
 }
 
@@ -131,7 +141,7 @@ export class FX {
     this.scene = scene;
     this.glowTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.25, 'rgba(255,255,255,.75)'], [1, 'rgba(255,255,255,0)']]);
     this.smoke = new Particles(900, smokeTexture(), false);
-    this.glow = new Particles(1600, this.glowTex, true);
+    this.glow = new Particles(1600, this.glowTex, true, 1, true);
     this.code = new Particles(700, glyphAtlas(), true, GLYPH_CELLS);
     // flames blend normally: however many overlap, they never add up to a white-out
     this.flame = new Particles(420, flameTexture(), false);
@@ -177,9 +187,13 @@ export class FX {
   }
 
   /** Forgets everything in flight and lights the fires of a map, already burning. */
-  setMap(fires, haze = this.haze) {
+  setMap(fires, haze = this.haze, look = null) {
     this.fires = fires;
     this.haze = haze;
+    /** What a map asks of the smoke and fires beyond the city's: `light` (0..1) for the smoke's dawn glow, `embers` (x the city's rate). */
+    this.emberK = look?.embers ?? 1;
+    this.smoke.mesh.material.uniforms.lightAmt.value = look?.light ?? 0;
+    this.flame.mesh.material.uniforms.lightAmt.value = 0;
     this.clear();
     for (const pool of [this.smoke, this.flame, this.glow, this.code]) {
       pool.spare.push(...pool.list);
@@ -367,7 +381,7 @@ export class FX {
         r: 1.9, g: rand(0.72, 0.95), b: 0.14,
       });
       if (Math.random() < 0.5) this.glow.emit({ age: old, x, y: y + 0.45 * s, z, vy: rand(0.3, 0.8), life: rand(0.4, 0.8), s0: 1.7 * s, s1: 2.1 * s, fadeIn: 0.3, a: 0.075, r: 1.6, g: 0.42, b: 0.05 });
-      if (Math.random() < 0.12) this.glow.emit({ age: old, x, y: y + 0.5, z, vx: rand(-0.6, 0.8), vy: rand(1.5, 3.5), vz: rand(-0.6, 0.6), life: rand(1, 2.4), s0: 0.06, s1: 0.02, r: 4, g: 1.4, b: 0.25 });
+      if (Math.random() < 0.12 * this.emberK) this.glow.emit({ age: old, x, y: y + 0.5, z, vx: rand(-0.6, 0.8), vy: rand(1.5, 3.5), vz: rand(-0.6, 0.6), life: rand(1, 2.4), s0: 0.06, s1: 0.02, r: 4, g: 1.4, b: 0.25 });
       if (Math.random() < 0.3) {
         const age = preAge ? rand(0, 5) : 0, vx = rand(0.35, 0.9), vy = rand(1.1, 1.9);
         this.smoke.emit({

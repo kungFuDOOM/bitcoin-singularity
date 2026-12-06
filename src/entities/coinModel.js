@@ -322,7 +322,12 @@ export function setLimbLoss(model, M, def, down) {
   if (model.variant) model.variant.root.visible = false;
   model.variant = null;
   if (down) {
-    const kind = model.forceLoss ?? (Math.random() < 0.8 ? LOSSES[(Math.random() * LOSSES.length) | 0] : null);
+    // the same limb on every screen of an online match: picked from who is down and how often, not by chance
+    const downs = model.downs = (model.downs || 0) + 1;
+    let h = downs * 2654435761;
+    for (const ch of def.name || '') h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    const roll = (h >>> 0) % (LOSSES.length + 1);
+    const kind = model.forceLoss ?? (roll < LOSSES.length ? LOSSES[roll] : null);
     model.lost = kind;
     if (kind) {
       const made = (model.variants ||= {});

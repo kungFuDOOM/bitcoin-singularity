@@ -166,10 +166,12 @@ function build(M, type, field = false) {
       for (const s of [-1, 1]) b.add(M.chrome, sphere(0.017, 6, 5), s * 0.2, 0.17, -0.03);
       if (elite) {
         // a white patch for the black moustache to show against, the face being black already
-        const patch = rbox(0.15, 0.058, 0.03, 0.012, 1), uv = patch.attributes.uv;
+        const patch = rbox(0.29, 0.15, 0.03, 0.014, 1), uv = patch.attributes.uv;
         for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5, 0.86); // a point of the insignia's white disc: plain white cloth, with no material of its own
-        b.add(M.armband, patch, 0, -0.085, 0.202);
-        b.add(M.mustache, rbox(0.112, 0.04, 0.03, 0.014, 1), 0, -0.085, 0.222);
+        b.add(M.armband, patch, 0, -0.072, 0.19);
+        // the toothbrush itself: a thick solid black bar, its wings bent back round the curve of the face
+        b.add(M.mustache, rbox(0.115, 0.066, 0.05, 0.018, 1), 0, -0.078, 0.224);
+        for (const s of [-1, 1]) b.add(M.mustache, rbox(0.075, 0.066, 0.05, 0.018, 1), s * 0.09, -0.078, 0.205, 0, s * 0.5, 0);
       }
     } else b.add(A, dome(0.162, 0.4), 0, 0.045, -0.035, -0.45, 0, 0, 1, 1.2, 1.08);
     b.add(phase ? M.phaseFace : M.robotFace, faceGeo(), 0, 0, 0.025);

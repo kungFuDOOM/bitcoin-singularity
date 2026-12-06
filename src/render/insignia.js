@@ -9,9 +9,11 @@ let shared = null;
 /** The red cloth with the disc and the gear, drawn once into a canvas texture. */
 export function insigniaTexture() {
   if (shared) return shared;
-  const S = 256, c = document.createElement('canvas');
-  c.width = c.height = S;
+  // drawn in a 256-unit space onto a canvas four times that, so the edges stay crisp up close
+  const S = 256, K = 4, c = document.createElement('canvas');
+  c.width = c.height = S * K;
   const g = c.getContext('2d'), mid = S / 2;
+  g.scale(K, K);
   g.fillStyle = '#b01018';
   g.fillRect(0, 0, S, S);
   g.fillStyle = '#7e0a10'; // a darker hem at the edges, so the cloth is not flat
@@ -45,9 +47,17 @@ export function insigniaTexture() {
       g.beginPath(); g.arc(mid + side * 47, mid + dy, 5, 0, Math.PI * 2); g.fill();
     }
   }
+  // a faint weave and a row of stitches along the hem, so the cloth is not a flat fill
+  g.fillStyle = 'rgba(0,0,0,0.06)';
+  for (let y = 0; y < S; y += 2) g.fillRect(0, y, S, 1);
+  g.fillStyle = 'rgba(255,200,190,0.35)';
+  for (let i = 10; i < S - 10; i += 9) { g.fillRect(i, 9, 4, 1.2); g.fillRect(i, S - 10, 4, 1.2); g.fillRect(9, i, 1.2, 4); g.fillRect(S - 10, i, 1.2, 4); }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 8;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; // beyond the square the cloth stays plain red
   return (shared = tex);
 }

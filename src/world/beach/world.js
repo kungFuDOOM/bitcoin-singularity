@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder, cyl, rbox, torus, limb } from '../../render/builder.js';
-import { grounded, tide } from '../../render/surface.js';
+import { grounded, tide, weathered, strata } from '../../render/surface.js';
 import { sandSurface, releaseTexture } from '../../render/textures.js';
 import { World } from '../world.js';
 import { contactShadows, Motes } from '../atmosFx.js';
@@ -93,6 +93,8 @@ export class BeachWorld extends World {
   get fogColor() { return 0x8a939c; }
   get fogDensity() { return 0.0088; }
   makeSky() { return createBeachSky(); }
+  /** Smoke that glows against the dawn, and fires that throw more embers. */
+  get fxLook() { return { light: 1, embers: 3 }; }
   get minimap() { return this.map2d; }
 
   /** The city's three lights, retuned: the same count, so switching maps compiles nothing new for them. */
@@ -152,7 +154,10 @@ export class BeachWorld extends World {
     const std = (o) => new THREE.MeshStandardMaterial(o);
     this.sandMaps = sand;
     this.sand = tide(std({ map: sand.map, bumpMap: sand.bumpMap, bumpScale: 2, roughness: 0.95, vertexColors: true }));
-    this.rock = std({ map: m.textures.concrete.map, bumpMap: m.textures.concrete.bumpMap, bumpScale: 3, roughness: 0.97, flatShading: true, vertexColors: true, side: THREE.DoubleSide });
+    const noise = this.sand.userData.noise;
+    this.rock = strata(std({ map: m.textures.concrete.map, bumpMap: m.textures.concrete.bumpMap, bumpScale: 3, roughness: 0.97, flatShading: true, vertexColors: true, side: THREE.DoubleSide }), noise);
+    // this map's own concrete: the city's, weathered by sea air. `m` is shared, so it is copied rather than changed
+    this.mats = { ...m, concrete: weathered(std({ map: m.textures.concrete.map, bumpMap: m.textures.concrete.bumpMap, bumpScale: 2.2, roughness: 0.92, metalness: 0.02, vertexColors: true }), noise) };
     // instanced props take their colour per instance, so these ignore vertex colours
     const rock = grounded(std({ map: m.textures.concrete.map, roughness: 0.97, flatShading: true }));
     const iron = grounded(std({ map: m.textures.rust.map, roughness: 0.62, metalness: 0.6 }));
@@ -213,6 +218,7 @@ export class BeachWorld extends World {
   /** Low headlands beside the surf rising into the bluffs, which close in on the fight. */
   cliffs() {
     const r = this.r;
+    const rt = seeded(5151);
     const rock = [new THREE.Color(0xaaa294), new THREE.Color(0x918a7f), new THREE.Color(0xbab09e)], turf = new THREE.Color(0x868a66);
     const ramp = (z) => THREE.MathUtils.clamp((-62 - z) / 36, 0, 1);
     const column = (side, z) => {
@@ -249,6 +255,8 @@ export class BeachWorld extends World {
             this.put('rock', side * (edge + r.range(0.2, 2.6)), s * 0.25, z + r.range(-2.5, 2.5), r.range(-0.4, 0.4), r() * TAU, r.range(-0.4, 0.4), s, s * r.range(0.6, 1.1), s, r.pick([0xa39b8e, 0x8b847a, 0xb2a894]));
           }
           for (let n = 0; n < 3; n++) this.tuft(side * (edge + r.range(5, 14)), z + r.range(-2.5, 2.5), r.range(1.2, 2.2), cliffHeight(z, ramp(z)) * 0.95);
+          // a ragged fringe of grass along the lip of the bluff (its own dice, so the rest of the map is laid out as ever)
+          for (let n = 0; n < 5; n++) this.tuft(side * (edge + rt.range(3.4, 8.5)), z + rt.range(-2.5, 2.5), rt.range(0.9, 1.7), cliffHeight(z, ramp(z)) * 0.92, rt);
           // wire strung along the crest
           if (z % 10 === 0) this.put('coil', side * (edge + 6), cliffHeight(z, ramp(z)) * 1.01 + 0.35, z, 0, Math.PI / 2, 0, 1.6, 1.1, 1.1, 0x45464a);
         }
@@ -263,8 +271,7 @@ export class BeachWorld extends World {
     }
   }
 
-  tuft(x, z, s, y = 0) {
-    const r = this.r;
+  tuft(x, z, s, y = 0, r = this.r) {
     this.put('grass', x, y, z, r.range(-0.12, 0.12), r() * TAU, r.range(-0.12, 0.12), s * r.range(0.8, 1.2), s * r.range(0.7, 1.3), s, r.pick([0x8d8a58, 0x77784a, 0xa89c66, 0x66704a]));
   }
 
@@ -545,7 +552,6 @@ export class BeachWorld extends World {
   }
 
   pillboxes() {
-    const r = this.r, m = this.mats;
     for (const [x, z, ry, w] of PILLBOXES) {
       this.pillbox(x, 0, z, ry, w);
       const ac = Math.abs(Math.cos(ry)), as = Math.abs(Math.sin(ry)), fw = w + 0.5, fd = 3.9;
@@ -653,7 +659,7 @@ export class BeachWorld extends World {
     }
     b.box(m.char, 24, 1.1, 0.12, 0, 19.2, z + 1.14, { tint: 0x1c1c1c });
     // the great banners: down every buttress of the cliff-top bunker, and two across its upper block
-    for (let x = -30; x <= 30; x += 10) addBanner(b, this.banner, x, 10.4, z + 2.84, 0, 1.7, 8.6);
+    for (let x = -30; x <= 30; x += 10) addBanner(b, this.banner, x, 10.4, z + 2.9, 0, 1.7, 8.6);
     for (const x of [-16.5, 16.5]) addBanner(b, this.banner, x, 19.2, z + 1.17, 0, 4.2, 4.2);
     for (const y of [6.7, 13.1]) b.box(this.neon, 68, 0.13, 0.06, 0, y, z + 1.66, { tint: 0x901008 });
     this.collision.add(0, -255.3, 68, 3.8, 17, 0, 'bunker');
@@ -676,7 +682,10 @@ export class BeachWorld extends World {
     const r = this.r, m = this.mats;
     for (const [x, z, s] of CRATERS) {
       const b = this.stretch(z).b;
-      b.add(m.char, new THREE.CircleGeometry(s * 0.72, 16), x, 0.021 + r() * 0.004, z, -Math.PI / 2, 0, 0, 1, 1, 1, 0xd8c4a8);
+      // the scorched bowl: sand turned dark brown (on the ground's own texture), not a flat black disc
+      const bowl = new THREE.CircleGeometry(s * 0.72, 16), uv = bowl.attributes.uv, at = bowl.attributes.position;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + at.getX(i)) / 9, (at.getY(i) - z) / 9);
+      b.add(this.sand, bowl, x, 0.021 + r() * 0.004, z, -Math.PI / 2, 0, 0, 1, 1, 1, 0x3b3026);
       b.add(this.sand, new THREE.RingGeometry(s * 0.7, s * 1.25, 18), x, 0.016, z, -Math.PI / 2, 0, 0, 1, 1, 1, 0x8a7760);
       for (let i = 0; i < 15; i++) {
         const a = (i / 15) * TAU + r() * 0.3, d = s * r.range(0.9, 1.15), k = r.range(0.22, 0.5);
@@ -717,11 +726,15 @@ export class BeachWorld extends World {
     this.robots?.sync(camera.position);
   }
 
-  setFxLevel(level) { this.battle.level = level; }
+  setFxLevel(level) {
+    this.battle.level = level;
+    this.sea.material.uniforms.detail.value = level > 0.5 ? 1 : 0;
+  }
 
   update(t, camera) {
     this.sea.material.uniforms.time.value = t;
     this.banner.userData.time.value = t;
+    this.sand.userData.time.value = t;
     super.update(t, camera);
   }
 

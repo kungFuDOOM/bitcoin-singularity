@@ -101,6 +101,9 @@ export class World {
     return (this.map2d ||= { blocks: BUILDINGS.map((d) => d.slice(0, 4)), water: CANAL_WATER.map(([a, c]) => [(a + c) / 2, (CANAL.minZ + CANAL.maxZ) / 2, c - a, CANAL.maxZ - CANAL.minZ]) });
   }
 
+  /** What this map asks of the shared smoke and fire (see FX.setMap); the city's looks stay as they are. */
+  get fxLook() { return null; }
+
   /** Cosmetic life that follows the match (only some maps have any). */
   ambient() {}
   /** Scales cosmetic set pieces with the graphics tier, 0..1. */

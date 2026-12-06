@@ -40,7 +40,7 @@ export async function launch({ dist = 'dist', width = 1280, height = 720 } = {})
   const ws = new WebSocket(endpoint);
   await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
   let id = 0, session = null;
-  const waiting = new Map(), errors = [];
+  const waiting = new Map(), errors = [], warnings = [];
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) {
@@ -49,6 +49,8 @@ export async function launch({ dist = 'dist', width = 1280, height = 720 } = {})
       if (m.error) w.fail(new Error(m.error.message)); else w.ok(m.result);
     } else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
     else if (m.method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(m.params.type)) errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
+    else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'warning') warnings.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
+    else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'warning') warnings.push(`${m.params.entry.text} ${m.params.entry.url || ''}`);
     else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push(`${m.params.entry.text} ${m.params.entry.url || ''}`);
   };
   const send = (method, params = {}, sessionId = session) => new Promise((ok, fail) => {
@@ -67,7 +69,7 @@ export async function launch({ dist = 'dist', width = 1280, height = 720 } = {})
   const size = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
   await size(width, height);
   return {
-    errors, evaluate, size,
+    errors, warnings, evaluate, size,
     async open(query = '') {
       await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/index.html${query}` });
       for (let i = 0; i < 600; i++) {
