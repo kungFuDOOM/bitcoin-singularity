@@ -1,0 +1,52 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;0,800;0,900;1,900&display=block">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#111;font-family:"Barlow Condensed",sans-serif;color:#fff}
+#art{position:absolute;inset:0;background-size:cover;background-position:center}
+#shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,8,14,.82) 0%,rgba(6,8,14,.35) 24%,rgba(0,0,0,0) 40%,rgba(0,0,0,0) 60%,rgba(8,5,2,.55) 74%,rgba(8,5,2,.92) 100%)}
+#top,#bot{position:absolute;left:0;right:0;text-align:center}
+.logo{line-height:.9}
+.btc{font-weight:900;letter-spacing:.05em;padding-left:.05em;background:linear-gradient(180deg,#ffe8a6 8%,#ffb02e 46%,#c8650a 92%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 .03em 0 #3a1c02) drop-shadow(0 0 .2em rgba(247,147,26,.5))}
+.vs{font-weight:900;letter-spacing:.5em;padding-left:.5em;text-shadow:0 2px 10px #000}
+.sing{font-weight:900;letter-spacing:.14em;padding-left:.14em;background:linear-gradient(180deg,#f4f6fa 10%,#8f959f 52%,#e8ecf2 60%,#565b64 95%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 .04em 0 #26060a) drop-shadow(0 0 .25em rgba(255,35,20,.85))}
+.kick{font-weight:800;letter-spacing:.34em;padding-left:.34em;color:#f7931a;text-shadow:0 2px 8px #000}
+h1{font-weight:900;font-style:italic;letter-spacing:.02em;line-height:.86;text-shadow:0 .04em 0 rgba(0,0,0,.6),0 0 .3em rgba(0,0,0,.55)}
+h1 em{color:#f7931a;font-style:italic}
+.op{font-weight:900;font-style:italic;letter-spacing:.12em;padding-left:.12em;text-shadow:0 3px 10px #000}
+.tag{font-weight:800;letter-spacing:.22em;padding-left:.22em;color:rgba(255,226,176,.92);text-shadow:0 2px 8px #000}
+.rule{height:3px;margin:0 auto;background:linear-gradient(90deg,transparent,#f7931a,transparent)}
+.btn{display:inline-block;font-weight:900;color:#160b02;background:linear-gradient(180deg,#ffc14a,#f08a0c);clip-path:polygon(.4em 0,100% 0,calc(100% - .4em) 100%,0 100%);letter-spacing:.18em;box-shadow:0 0 40px rgba(247,147,26,.5)}
+.url{font-weight:800;letter-spacing:.08em;text-shadow:0 2px 6px #000}
+.how{font-weight:700;letter-spacing:.24em;padding-left:.24em;color:rgba(255,226,176,.8)}
+</style></head><body>
+<div id="art"></div><div id="shade"></div>
+<div id="top">
+ <div class="logo"><div class="btc">BITCOIN</div><div class="vs">vs</div><div class="sing">THE SINGULARITY</div></div>
+ <div class="kick">NEW MAP</div>
+ <h1>HASH <em>BEACH</em></h1>
+</div>
+<div id="bot">
+ <div class="op">OPERATION GENESIS BLOCK</div>
+ <div class="rule"></div>
+ <div class="tag">RAMPS DOWN · 9 WAVES · BRUTAL · BRING A SQUAD</div>
+ <div class="btn">PLAY FREE IN YOUR BROWSER</div>
+ <p class="url">playbvs.xyz</p>
+ <p class="how">SOLO OR 4-PLAYER ONLINE CO-OP</p>
+</div>
+<script>
+window.poster=(img)=>{
+  const W=innerWidth,H=innerHeight,u=W/1440,$=(q)=>document.querySelector(q),px=(n)=>n*u+'px';
+  $('#art').style.backgroundImage=`url(${img})`;
+  $('#top').style.top=px(H/u>1900?70:50);
+  $('.btc').style.fontSize=px(96);$('.vs').style.fontSize=px(24);$('.vs').style.margin=px(6)+' 0 '+px(4);$('.sing').style.fontSize=px(46);
+  $('.kick').style.fontSize=px(40);$('.kick').style.marginTop=px(H/u>1900?56:34);
+  $('h1').style.fontSize=px(H/u>1900?250:220);
+  $('#bot').style.bottom=px(H/u>1900?80:56);
+  $('.op').style.fontSize=px(64);$('.rule').style.width=px(620);$('.rule').style.margin=px(14)+' auto '+px(16);
+  $('.tag').style.fontSize=px(34);
+  $('.btn').style.fontSize=px(42);$('.btn').style.padding=`${px(16)} ${px(52)} ${px(16)} calc(${px(52)} + .18em)`;$('.btn').style.marginTop=px(H/u>1900?52:34);
+  $('.url').style.fontSize=px(54);$('.url').style.marginTop=px(18);
+  $('.how').style.fontSize=px(26);$('.how').style.marginTop=px(6);
+};
+</script></body></html>

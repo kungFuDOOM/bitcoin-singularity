@@ -266,3 +266,13 @@ in teammate slots. `game.net` is set only while hosting (`emit()` reports events
 snapshots. A new effect or sound that guests should see or hear needs an event (see
 `netstate.js`); bump `PROTOCOL` in `net.js` when the messages or the map change. Still to do:
 reconnecting after a drop, host migration and difficulty scaling for more humans.
+
+### Posters
+
+`trailer/posters/` holds the HASH BEACH poster (2:3, 1440×2160), a 4:5 social cut and the clean in-engine still behind them. To remake one, render a tall still from a director shot, then lay the text over it:
+
+```
+node tools/trailer/poster.cjs poster_beach beach <out dir>          # candidate stills, <shot>-<frame>.png
+node tools/trailer/poster_compose.cjs <still.png> poster.png 1440 2160
+node tools/trailer/poster_compose.cjs <still.png> poster-4x5.png 1080 1350
+```

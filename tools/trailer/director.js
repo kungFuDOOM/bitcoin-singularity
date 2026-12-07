@@ -1391,6 +1391,26 @@
       },
       before(t) { if (t >= 1.3 && g.core.alive) { g.core.hp = 0; g.winSequence(); } },
     },
+
+    /** Poster still: low on the sand as the squad storms the beach, the core's beam over the bluffs. */
+    poster_beach: {
+      cine: true, decrypt: 20,
+      setup() {
+        G.skipToWave(1); g.queue = []; quiet();
+        place(g.player, 1.0, 27);
+        squad([[-1.6, 22.8], [2.6, 21.6], [0.4, 19.6]], 0);
+        holdSquad();
+        pack([[-4, 6], [3, 4], [0.5, 1, 'sentinel', 4000], [-8, 3], [7, 7]]);
+        // keep the bunker banners out of the still
+        g.scene.traverse((o) => { if (o.isMesh && o.material === g.world.banner) o.visible = false; });
+        return 1.0;
+      },
+      before(t) {
+        if (tap(t, 0.05)) assault().shell(g, -7.5, 9, 0.6);
+        if (tap(t, 0.25)) assault().volley(g, 1);
+      },
+      camera(t, k) { lookFrom([2.4, 0.45, 25.2], [-0.4, 3.6, 2], 58, 0.035); },
+    },
   };
 
   /* ───────────── hooks ───────────── */
