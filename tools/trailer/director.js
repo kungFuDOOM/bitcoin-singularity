@@ -1392,6 +1392,103 @@
       before(t) { if (t >= 1.3 && g.core.alive) { g.core.hp = 0; g.winSequence(); } },
     },
 
+    /** Poster still, wide: from over the surf, the landing craft, the burning beach and the core's beam into a sunset. */
+    poster_epic: {
+      cine: true, decrypt: 20, showAll: true, fog: 0.42,
+      setup() {
+        G.skipToWave(1); g.queue = []; quiet();
+        g.phase = 'intermission'; g.timer = 1e9; g.wave = 0;
+        const st = g.map.start;
+        place(g.player, st.x, st.z);
+        squad([[-3, 31], [3.5, 33], [0.5, 29]], 0);
+        holdSquad();
+        pack([[-6, 12], [4, 10], [12, 6], [-14, 4], [0, 2, 'sentinel', 4000], [-24, 0], [22, -2], [8, -6], [-8, -10],
+          [-4, -40], [10, -42], [-18, -44], [20, -48], [2, -66], [-12, -72]]);
+        // poster light: a red-gold sunset over the bluffs in place of the grey dawn, and no banners
+        const w = g.world;
+        w.banner.visible = false;
+        g.fx.haze = [0.34, 0.16, 0.11];
+        const Mat = w.sky.material.constructor;
+        // the sea, relit for the sunset: dark water, the sky's glow on the swell, foam at the lip
+        const old = w.sea.material;
+        w.sea.material = new Mat({
+          uniforms: { time: old.uniforms.time },
+          vertexShader: old.vertexShader.replace('#include <fog_pars_vertex>', '').replace('#include <fog_vertex>', ''),
+          fragmentShader: `
+            uniform float time; varying vec3 vPos; varying float vCrest;
+            float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+            float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+              return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
+            void main(){
+              float edge = 38.9 + sin(vPos.x * 0.31 + time * 0.8) * 0.45 + sin(time * 1.1 + vPos.x * 0.07) * 0.65;
+              if (vPos.z < edge) discard;
+              float g1 = n(vPos.xz * vec2(0.5, 1.6) + vec2(time * 0.3, time * 0.6));
+              float g2 = n(vPos.xz * vec2(1.4, 4.2) - vec2(time * 0.5, 0.0));
+              float swell = g1 * 0.6 + g2 * 0.4;
+              vec3 col = mix(vec3(0.006, 0.005, 0.01), vec3(0.03, 0.014, 0.01), smoothstep(90.0, 42.0, vPos.z));
+              col += vec3(0.7, 0.24, 0.06) * smoothstep(0.72, 0.95, swell) * 0.35;
+              col += vec3(0.25, 0.08, 0.03) * smoothstep(0.5, 0.75, swell) * 0.12;
+              float lip = 1.0 - smoothstep(0.1, 2.4, vPos.z - edge);
+              float crest = smoothstep(0.7, 0.98, vCrest) * smoothstep(0.5, 0.8, g2) * (1.0 - smoothstep(55.0, 85.0, vPos.z));
+              float foam = clamp(lip * smoothstep(0.2, 0.7, swell + lip * 0.3) * 1.3 + crest * 0.6, 0.0, 1.0);
+              col = mix(col, vec3(0.55, 0.36, 0.26), foam);
+              gl_FragColor = vec4(col, 1.0);
+              #include <tonemapping_fragment>
+              #include <colorspace_fragment>
+            }`,
+        });
+        w.container.traverse((o) => {
+          if (o.isHemisphereLight) { o.color.setHex(0xffb38a); o.groundColor.setHex(0x3a2018); o.intensity = 0.95; }
+          if (o.isDirectionalLight && o === w.sun) { o.color.setHex(0xff8a44); o.intensity = 3.2; }
+          else if (o.isDirectionalLight) { o.color.setHex(0xff6a3a); o.intensity = 1.1; }
+        });
+        g.scene.fog.color.setHex(0x8a4630);
+        w.sky.material = new Mat({
+          side: w.sky.material.side, depthWrite: false, fog: false,
+          uniforms: { time: { value: 0 } },
+          vertexShader: w.sky.material.vertexShader,
+          fragmentShader: `
+            uniform float time; varying vec3 dir;
+            float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+            float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+              return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+            float fbm(vec2 p){ float v=0.0, a=0.5; for(int i=0;i<5;i++){ v+=a*n(p); p=p*2.03+11.0; a*=0.5; } return v; }
+            void main(){
+              vec3 d = normalize(dir);
+              float y = max(d.y, 0.0);
+              vec3 sd = normalize(vec3(0.32, 0.075, -1.0));
+              float s = max(dot(d, sd), 0.0);
+              vec3 col = mix(vec3(0.95, 0.3, 0.05), vec3(0.32, 0.05, 0.035), smoothstep(0.0, 0.12, y));
+              col = mix(col, vec3(0.05, 0.012, 0.03), smoothstep(0.08, 0.26, y));
+              col = mix(col, vec3(0.006, 0.006, 0.016), smoothstep(0.22, 0.5, y));
+              col += vec3(1.0, 0.36, 0.08) * pow(s, 40.0) * 0.7 * (1.0 - smoothstep(0.0, 0.3, y)) + vec3(1.0, 0.7, 0.35) * pow(s, 400.0) * 1.5;
+              vec2 uv = d.xz / (y + 0.12);
+              float c = fbm(uv * 0.9 + vec2(3.0, 1.0));
+              float streak = fbm(vec2(uv.x * 0.45, uv.y * 2.2) + 7.0);
+              float cloud = smoothstep(0.42, 0.7, c * 0.65 + streak * 0.5) * smoothstep(0.01, 0.12, y);
+              vec3 lit = mix(vec3(0.03, 0.008, 0.014), vec3(1.0, 0.34, 0.08), clamp(pow(s, 30.0) * 0.9 + (1.0 - smoothstep(0.0, 0.18, y)) * 0.55, 0.0, 1.0));
+              col = mix(col, lit * (0.4 + 0.9 * (1.0 - c)), cloud * 0.92);
+              col += vec3(1.0, 0.93, 0.75) * smoothstep(0.9985, 0.9995, s);
+              col = mix(vec3(0.6, 0.2, 0.06), col, smoothstep(-0.03, 0.03, d.y));
+              gl_FragColor = vec4(col, 1.0);
+              #include <tonemapping_fragment>
+              #include <colorspace_fragment>
+            }`,
+        });
+        return 1.2;
+      },
+      before(t) {
+        if (tap(t, 0.02)) assault().volley(g, 2);
+        if (tap(t, 0.1)) assault().shell(g, -10, 16, 0.5);
+        if (tap(t, 0.3)) assault().shell(g, 14, 20, 0.5);
+        if (Math.floor(t / 0.22) !== Math.floor((t - DT) / 0.22)) {
+          const at = new V3(rnd(-34, 34), 0.3, rnd(-30, 30));
+          g.fx.explosion(at, rnd(1.3, 2.2));
+        }
+      },
+      camera(t, k) { lookFrom([18, 11.5, 82], [-2, 10, -60], 54); },
+    },
+
     /** Poster still: low on the sand as the squad storms the beach, the core's beam over the bluffs. */
     poster_beach: {
       cine: true, decrypt: 20,

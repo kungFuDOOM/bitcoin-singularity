@@ -269,10 +269,10 @@ reconnecting after a drop, host migration and difficulty scaling for more humans
 
 ### Posters
 
-`trailer/posters/` holds the HASH BEACH poster (2:3, 1440×2160), a 4:5 social cut and the clean in-engine still behind them. To remake one, render a tall still from a director shot, then lay the text over it:
+`trailer/posters/` holds the HASH BEACH poster (2:3, 1440×2160; a wide shot over the surf at sunset, a poster-only sky and sea set up in the `poster_epic` shot), a 4:5 social cut and the clean in-engine still behind them. To remake one, render a tall still from a director shot, then lay the text over it:
 
 ```
-node tools/trailer/poster.cjs poster_beach beach <out dir>          # candidate stills, <shot>-<frame>.png
+node tools/trailer/poster.cjs poster_epic beach <out dir>           # candidate stills, <shot>-<frame>.png
 node tools/trailer/poster_compose.cjs <still.png> poster.png 1440 2160
 node tools/trailer/poster_compose.cjs <still.png> poster-4x5.png 1080 1350
 ```

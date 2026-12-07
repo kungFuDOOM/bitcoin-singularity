@@ -32,6 +32,7 @@ const freePort = () => new Promise((res) => { const s = net.createServer(); s.li
     await page.addScriptTag({ path: path.join(__dirname, 'director.js') });
     const frames = 60;
     await page.evaluate(([n, c]) => window.__trailer.setup(n, c, { start: 0, cues: {} }), [shotName, frames]);
+    if (process.env.PROBE) console.log("probe:", await page.evaluate(process.env.PROBE));
     for (let i = 0; i < frames; i += 9) {
       await page.evaluate((i) => window.__trailer.frame(i, false), i);
       await page.screenshot({ path: path.join(out, `${shotName}-${i}.png`) });
